@@ -1,0 +1,90 @@
+"""Configuration settings for Helpdesk AI Agent using pydantic-settings."""
+
+from pathlib import Path
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Application settings read from environment variables or .env file."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    # LLM Settings (ONLY from environment variables)
+    llm_provider: str = Field(
+        default="openai",
+        alias="LLM_PROVIDER",
+        description="LLM provider name: openai, google_genai, groq, anthropic",
+    )
+    llm_model: str = Field(
+        default="gpt-4o-mini",
+        alias="LLM_MODEL",
+        description="LLM model identifier",
+    )
+
+    # API Keys
+    openai_api_key: str | None = Field(default=None, alias="OPENAI_API_KEY")
+    gemini_api_key: str | None = Field(default=None, alias="GEMINI_API_KEY")
+    google_api_key: str | None = Field(default=None, alias="GOOGLE_API_KEY")
+    groq_api_key: str | None = Field(default=None, alias="GROQ_API_KEY")
+    anthropic_api_key: str | None = Field(default=None, alias="ANTHROPIC_API_KEY")
+
+    # Database Settings
+    database_url: str = Field(
+        default="postgresql://helpdesk_user:helpdesk_pass@localhost:5432/helpdesk_db",
+        alias="DATABASE_URL",
+        description="PostgreSQL connection URL",
+    )
+    use_sqlite_fallback: bool = Field(
+        default=True,
+        alias="USE_SQLITE_FALLBACK",
+        description="Fallback to local SQLite if Postgres is unreachable",
+    )
+    sqlite_db_path: Path = Field(
+        default=Path("db/helpdesk.db"),
+        alias="SQLITE_DB_PATH",
+        description="SQLite database path for offline / local testing",
+    )
+
+    # RAG Settings
+    policies_dir: Path = Field(
+        default=Path("data/policies"),
+        alias="POLICIES_DIR",
+        description="Directory containing Markdown policy documents",
+    )
+    chroma_persist_dir: Path = Field(
+        default=Path("chroma_db"),
+        alias="CHROMA_PERSIST_DIR",
+        description="Persistence directory for Chroma vector store",
+    )
+    similarity_threshold: float = Field(
+        default=0.51,
+        alias="SIMILARITY_THRESHOLD",
+        description="Minimum cosine similarity / score threshold before returning 'I don't know'",
+    )
+
+    # Logging
+    log_level: str = Field(default="INFO", alias="LOG_LEVEL")
+    app_env: str = Field(default="development", alias="APP_ENV")
+
+    def get_active_api_key(self) -> str | None:
+        """Resolve the active API key according to the configured LLM provider."""
+        provider = self.llm_provider.lower()
+        if provider == "openai":
+            return self.openai_api_key
+        if provider in ("google_genai", "gemini"):
+            return self.gemini_api_key or self.google_api_key
+        if provider == "groq":
+            return self.groq_api_key
+        if provider == "anthropic":
+            return self.anthropic_api_key
+        return None
+
+
+# Global singleton instance
+settings = Settings()

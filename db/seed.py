@@ -1,0 +1,255 @@
+"""Database seeder supporting PostgreSQL and SQLite fallback."""
+
+from __future__ import annotations
+
+import sqlite3
+import sys
+from pathlib import Path
+
+from src.helpdesk.config import settings
+
+EMPLOYEES_SEED = [
+    ("E101", "Alice Walker", "alice.walker@example.com", "Human Resources", "hr", "2021-03-15"),
+    ("E102", "Bob Martin", "bob.martin@example.com", "Engineering", "employee", "2022-06-01"),
+    (
+        "E103",
+        "Charlie Davis",
+        "charlie.davis@example.com",
+        "IT Infrastructure",
+        "it_admin",
+        "2020-01-10",
+    ),
+    (
+        "E104",
+        "Diana Patel",
+        "diana.patel@example.com",
+        "Product Management",
+        "employee",
+        "2023-02-20",
+    ),
+    ("E105", "Evan Wright", "evan.wright@example.com", "Data Science", "employee", "2022-11-15"),
+    (
+        "E106",
+        "Fiona Zhang",
+        "fiona.zhang@example.com",
+        "Finance & Accounting",
+        "employee",
+        "2021-08-01",
+    ),
+    (
+        "E107",
+        "George Clark",
+        "george.clark@example.com",
+        "Quality Assurance",
+        "employee",
+        "2023-05-12",
+    ),
+    ("E108", "Hannah Lewis", "hannah.lewis@example.com", "Human Resources", "hr", "2022-09-01"),
+    ("E109", "Ian Gomez", "ian.gomez@example.com", "DevOps & Cloud", "it_admin", "2021-04-18"),
+    ("E110", "Julia Scott", "julia.scott@example.com", "UX Design", "employee", "2023-10-02"),
+]
+
+LEAVE_BALANCES_SEED = [
+    ("E101", 14, 10, 4, "2026-11-01 09:00:00"),
+    ("E102", 8, 5, 2, "2026-11-15 14:30:00"),
+    ("E103", 18, 12, 6, "2026-11-10 10:15:00"),
+    ("E104", 12, 8, 3, "2026-11-12 11:20:00"),
+    ("E105", 15, 6, 5, "2026-11-05 16:45:00"),
+    ("E106", 7, 4, 1, "2026-11-18 13:00:00"),
+    ("E107", 10, 11, 4, "2026-11-08 09:30:00"),
+    ("E108", 16, 9, 3, "2026-11-14 15:10:00"),
+    ("E109", 11, 7, 2, "2026-11-02 08:45:00"),
+    ("E110", 9, 12, 5, "2026-11-19 17:00:00"),
+]
+
+IT_TICKETS_SEED = [
+    (
+        "TCK-1001",
+        "E102",
+        "Hardware",
+        "OPEN",
+        "MEDIUM",
+        "External monitor flickering when connected via USB-C docking station.",
+        "2026-11-18 10:20:00",
+    ),
+    (
+        "TCK-1002",
+        "E102",
+        "Software Access",
+        "CLOSED",
+        "LOW",
+        "Granted license access to JetBrains IntelliJ IDEA Ultimate.",
+        "2026-10-05 11:00:00",
+    ),
+    (
+        "TCK-1003",
+        "E104",
+        "VPN & Network",
+        "OPEN",
+        "HIGH",
+        "Unable to connect to internal staging cluster via GlobalProtect VPN.",
+        "2026-11-19 14:10:00",
+    ),
+    (
+        "TCK-1004",
+        "E105",
+        "Access Management",
+        "IN_PROGRESS",
+        "MEDIUM",
+        "Requesting read-only IAM access to AWS Athena marketing datasets.",
+        "2026-11-17 09:30:00",
+    ),
+    (
+        "TCK-1005",
+        "E106",
+        "Software Error",
+        "RESOLVED",
+        "MEDIUM",
+        "Concur expense submission portal throws timeout on PDF uploads.",
+        "2026-11-12 15:00:00",
+    ),
+    (
+        "TCK-1006",
+        "E107",
+        "Hardware",
+        "OPEN",
+        "CRITICAL",
+        "Laptop keyboard unresponsive after firmware update; external USB keyboard working.",
+        "2026-11-20 08:45:00",
+    ),
+    (
+        "TCK-1007",
+        "E110",
+        "Peripherals",
+        "CLOSED",
+        "LOW",
+        "Requested wireless ergonomic vertical mouse for WFH setup.",
+        "2026-10-22 16:15:00",
+    ),
+]
+
+
+def seed_sqlite(db_path: Path | str | None = None) -> None:
+    """Initialize schema and seed data into a local SQLite database file."""
+    path = Path(db_path or settings.sqlite_db_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+
+    conn = sqlite3.connect(path)
+    cur = conn.cursor()
+
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS employees (
+        employee_id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        email TEXT NOT NULL UNIQUE,
+        department TEXT NOT NULL,
+        role TEXT NOT NULL,
+        join_date TEXT NOT NULL
+    );
+    """)
+
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS leave_balances (
+        employee_id TEXT PRIMARY KEY REFERENCES employees(employee_id),
+        annual_leave INTEGER NOT NULL,
+        sick_leave INTEGER NOT NULL,
+        casual_leave INTEGER NOT NULL,
+        updated_at TEXT NOT NULL
+    );
+    """)
+
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS it_tickets (
+        ticket_id TEXT PRIMARY KEY,
+        employee_id TEXT NOT NULL REFERENCES employees(employee_id),
+        issue_type TEXT NOT NULL,
+        status TEXT NOT NULL,
+        priority TEXT NOT NULL,
+        description TEXT NOT NULL,
+        created_at TEXT NOT NULL
+    );
+    """)
+
+    cur.executemany(
+        "INSERT OR REPLACE INTO employees VALUES (?, ?, ?, ?, ?, ?)", EMPLOYEES_SEED
+    )
+    cur.executemany(
+        "INSERT OR REPLACE INTO leave_balances VALUES (?, ?, ?, ?, ?)", LEAVE_BALANCES_SEED
+    )
+    cur.executemany(
+        "INSERT OR REPLACE INTO it_tickets VALUES (?, ?, ?, ?, ?, ?, ?)", IT_TICKETS_SEED
+    )
+
+    conn.commit()
+    conn.close()
+    print(f"Successfully seeded SQLite database at: {path}")
+
+
+def seed_postgres(database_url: str | None = None) -> bool:
+    """Attempt to seed PostgreSQL instance if reachable."""
+    url = database_url or settings.database_url
+    try:
+        import psycopg
+
+        with psycopg.connect(url, connect_timeout=3) as conn:
+            with conn.cursor() as cur:
+                cur.executemany(
+                    """
+                    INSERT INTO employees (employee_id, name, email, department, role, join_date)
+                    VALUES (%s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (employee_id) DO UPDATE SET
+                        name = EXCLUDED.name,
+                        email = EXCLUDED.email,
+                        department = EXCLUDED.department,
+                        role = EXCLUDED.role,
+                        join_date = EXCLUDED.join_date
+                    """,
+                    EMPLOYEES_SEED,
+                )
+                cur.executemany(
+                    """
+                    INSERT INTO leave_balances
+                        (employee_id, annual_leave, sick_leave, casual_leave, updated_at)
+                    VALUES (%s, %s, %s, %s, %s)
+                    ON CONFLICT (employee_id) DO UPDATE SET
+                        annual_leave = EXCLUDED.annual_leave,
+                        sick_leave = EXCLUDED.sick_leave,
+                        casual_leave = EXCLUDED.casual_leave,
+                        updated_at = EXCLUDED.updated_at
+                    """,
+                    LEAVE_BALANCES_SEED,
+                )
+                cur.executemany(
+                    """
+                    INSERT INTO it_tickets
+                        (ticket_id, employee_id, issue_type, status, priority,
+                         description, created_at)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (ticket_id) DO UPDATE SET
+                        status = EXCLUDED.status,
+                        priority = EXCLUDED.priority,
+                        description = EXCLUDED.description
+                    """,
+                    IT_TICKETS_SEED,
+                )
+            conn.commit()
+        print(f"Successfully seeded PostgreSQL database at {url}")
+        return True
+    except Exception as exc:
+        print(f"PostgreSQL connection/seeding skipped ({exc}).")
+        return False
+
+
+def main() -> None:
+    """Seed available database backends."""
+    pg_success = seed_postgres()
+    if not pg_success and settings.use_sqlite_fallback:
+        print("Falling back to local SQLite database seeding...")
+        seed_sqlite()
+    elif not pg_success:
+        print("Error: PostgreSQL unreachable and SQLite fallback disabled.", file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

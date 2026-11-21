@@ -1,0 +1,41 @@
+[project]
+name = "helpdesk-ai-agent"
+version = "0.1.0"
+description = "Enterprise HR/IT Helpdesk AI Agent with RAG, MCP, Guardrails, and LangGraph"
+authors = [{ name = "Lead Engineer", email = "engineer@example.com" }]
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "langchain>=0.3.0",
+    "langchain-core>=0.3.0",
+    "langgraph>=0.2.0",
+    "mcp>=1.0.0",
+    "langchain-mcp-adapters>=0.1.0",
+    "chromadb>=0.5.0",
+    "pydantic>=2.7.0",
+    "pydantic-settings>=2.2.0",
+    "psycopg[binary]>=3.1.0",
+    "pyyaml>=6.0",
+    "rich>=13.7.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-asyncio>=0.23.0",
+    "ruff>=0.4.0",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "W", "UP", "B", "A", "C4", "SIM"]
+ignore = ["B008"]
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+addopts = "-ra -q --import-mode=importlib"
+testpaths = ["tests"]
+pythonpath = ["src", "."]

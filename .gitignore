@@ -1,0 +1,28 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Environments
+.env
+.venv/
+env/
+venv/
+ENV/
+
+# Testing and coverage
+.pytest_cache/
+.coverage
+htmlcov/
+.ruff_cache/
+
+# Databases and Chroma
+*.db
+*.sqlite3
+chroma_db/
+db_data/
+
+# IDE / Editor files
+.vscode/
+.idea/
+*.swp
