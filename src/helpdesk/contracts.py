@@ -114,29 +114,53 @@ class ITTicket(BaseModel):
 
 
 class GetLeaveBalanceInput(BaseModel):
-    """Input parameters for leave balance retrieval."""
+    """Input parameters for leave balance retrieval with caller context."""
 
     employee_id: str = Field(
         pattern=r"^E\d{3,6}$",
-        description="Employee ID in format E followed by 3-6 digits (e.g., E102)",
+        description="Target employee ID in format E followed by 3-6 digits (e.g., E102)",
+    )
+    requester_id: str = Field(
+        pattern=r"^E\d{3,6}$",
+        description="Calling session employee ID for server-side RBAC validation",
+    )
+    requester_role: str = Field(
+        default="employee",
+        description="Calling user authorization role: employee, hr, or it_admin",
     )
 
 
 class GetEmployeeProfileInput(BaseModel):
-    """Input parameters for employee profile retrieval."""
+    """Input parameters for employee profile retrieval with caller context."""
 
     employee_id: str = Field(
         pattern=r"^E\d{3,6}$",
-        description="Employee ID in format E followed by 3-6 digits (e.g., E102)",
+        description="Target employee ID in format E followed by 3-6 digits (e.g., E102)",
+    )
+    requester_id: str = Field(
+        pattern=r"^E\d{3,6}$",
+        description="Calling session employee ID for server-side RBAC validation",
+    )
+    requester_role: str = Field(
+        default="employee",
+        description="Calling user authorization role: employee, hr, or it_admin",
     )
 
 
 class ListOpenTicketsInput(BaseModel):
-    """Input parameters for listing open IT tickets."""
+    """Input parameters for listing open IT tickets with caller context."""
 
     employee_id: str | None = Field(
         default=None,
         description="Optional employee ID to filter tickets for a specific user",
+    )
+    requester_id: str | None = Field(
+        default=None,
+        description="Calling session employee ID for server-side RBAC validation",
+    )
+    requester_role: str = Field(
+        default="employee",
+        description="Calling user authorization role: employee, hr, or it_admin",
     )
 
 

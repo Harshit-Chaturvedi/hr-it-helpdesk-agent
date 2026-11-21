@@ -1,4 +1,4 @@
-"""Unit tests for MCP server tools, database layer, and SQL injection safety."""
+"""Unit tests for MCP server tools, database layer, SQL injection safety, and server-side RBAC."""
 
 from __future__ import annotations
 
@@ -14,7 +14,9 @@ from src.helpdesk.mcp_server.db import (
     validate_employee_id,
 )
 from src.helpdesk.mcp_server.server import (
+    get_employee_profile,
     get_leave_balance,
+    list_open_tickets,
 )
 
 
@@ -51,7 +53,6 @@ def test_get_employee_profile_db() -> None:
 
 
 def test_list_open_tickets_db() -> None:
-    # E102 has 1 open/in-progress ticket (TCK-1001) and 1 closed ticket (TCK-1002)
     tickets = list_open_tickets_db("E102")
     assert len(tickets) == 1
     assert tickets[0].ticket_id == "TCK-1001"
@@ -59,7 +60,6 @@ def test_list_open_tickets_db() -> None:
 
 
 def test_sql_injection_defense() -> None:
-    # Attempting SQL injection via server tool
     malicious_inputs = [
         "E102' OR '1'='1",
         "E102; DROP TABLE employees; --",
@@ -73,16 +73,57 @@ def test_sql_injection_defense() -> None:
 
 
 def test_mcp_server_tools_json_output() -> None:
-    # Normal tool call
-    res = get_leave_balance("E102")
+    res = get_leave_balance("E102", requester_id="E102", requester_role="employee")
     data = json.loads(res)
     assert data["employee_id"] == "E102"
     assert data["annual_leave"] == 8
 
-    # Non-existent employee
-    res_404 = get_leave_balance("E999")
+    res_404 = get_leave_balance("E999", requester_id="E999", requester_role="employee")
     data_404 = json.loads(res_404)
     assert data_404.get("status") == "not_found"
+
+
+def test_server_side_rbac_enforcement() -> None:
+    """Verify tool-level enforcement even if client guardrails are omitted."""
+    # 1. Employee querying another employee's leave balance -> blocked
+    res_denied = get_leave_balance("E105", requester_id="E102", requester_role="employee")
+    data_denied = json.loads(res_denied)
+    assert data_denied.get("status") == "forbidden"
+    assert "Access Denied" in data_denied.get("error", "")
+
+    # 2. HR querying any employee's leave balance -> permitted
+    res_hr = get_leave_balance("E105", requester_id="E101", requester_role="hr")
+    data_hr = json.loads(res_hr)
+    assert data_hr.get("employee_id") == "E105"
+    assert data_hr.get("annual_leave") == 15
+
+    # 3. IT_ADMIN querying another employee's leave balance -> blocked
+    res_it_leave = get_leave_balance("E105", requester_id="E103", requester_role="it_admin")
+    data_it_leave = json.loads(res_it_leave)
+    assert data_it_leave.get("status") == "forbidden"
+    assert "IT Administrators cannot access confidential HR" in data_it_leave.get("error", "")
+
+    # 4. IT_ADMIN querying any employee's tickets -> permitted
+    res_it_tickets = list_open_tickets(
+        "E102", requester_id="E103", requester_role="it_admin"
+    )
+    data_it_tickets = json.loads(res_it_tickets)
+    assert "tickets" in data_it_tickets
+    assert data_it_tickets.get("count", 0) >= 1
+
+    # 5. Employee querying another employee's tickets -> blocked
+    res_emp_tickets = list_open_tickets(
+        "E105", requester_id="E102", requester_role="employee"
+    )
+    data_emp_tickets = json.loads(res_emp_tickets)
+    assert data_emp_tickets.get("status") == "forbidden"
+
+    # 6. Employee querying another employee's profile -> blocked
+    res_prof_denied = get_employee_profile(
+        "E105", requester_id="E102", requester_role="employee"
+    )
+    data_prof = json.loads(res_prof_denied)
+    assert data_prof.get("status") == "forbidden"
 
 
 def test_langchain_mcp_tools_execution() -> None:
@@ -94,7 +135,6 @@ def test_langchain_mcp_tools_execution() -> None:
     assert "get_employee_profile" in tool_map
     assert "list_open_tickets" in tool_map
 
-    # Invoke tool directly
     out = tool_map["get_leave_balance"].invoke({"employee_id": "E102"})
     parsed = json.loads(out)
     assert parsed["employee_id"] == "E102"

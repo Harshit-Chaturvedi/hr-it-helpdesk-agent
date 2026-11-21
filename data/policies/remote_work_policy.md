@@ -7,7 +7,7 @@ Full-time employees who have completed their initial 90-day probationary period 
 Remote workers must be online, reachable via corporate Slack and email, and available for meetings during core collaboration hours: 10:00 AM to 4:00 PM local office time. All team members must keep their calendars up to date and display appropriate availability status.
 
 ## 3. Home Office Equipment and WFH Stipend
-The company provides a one-time home office setup stipend of $500 (or INR 35,000) for newly eligible employees to purchase ergonomic furniture, external monitors, or peripherals. In addition, an ongoing monthly broadband internet reimbursement of up to $50 (or INR 2,500) can be claimed through the expense management portal upon submission of a valid monthly invoice.
+The company provides a one-time home office setup stipend of ₹35,000 for newly eligible employees to purchase ergonomic furniture, external monitors, or peripherals. In addition, an ongoing monthly broadband internet reimbursement of up to ₹2,500 can be claimed through the expense management portal upon submission of a valid monthly invoice.
 
 ## 4. Work Environment and Ergonomics
 Employees working remotely are responsible for maintaining a dedicated, quiet, and ergonomically safe workspace. Working from public Wi-Fi networks (such as cafes, airports, or hotels) is prohibited unless connected via the company-mandated GlobalProtect VPN.

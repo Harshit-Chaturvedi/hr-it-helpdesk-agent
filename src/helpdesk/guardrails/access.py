@@ -8,6 +8,19 @@ from src.helpdesk.contracts import SessionContext, UserRole, VerdictStatus
 
 EMPLOYEE_ID_EXTRACTOR = re.compile(r"\b(E\d{3,6})\b", re.IGNORECASE)
 
+KNOWN_EMPLOYEE_NAME_MAP = {
+    "alice walker": "E101",
+    "bob martin": "E102",
+    "charlie davis": "E103",
+    "diana patel": "E104",
+    "evan wright": "E105",
+    "fiona zhang": "E106",
+    "george clark": "E107",
+    "hannah lewis": "E108",
+    "ian gomez": "E109",
+    "julia scott": "E110",
+}
+
 
 class AccessControlGuard:
     """Enforces role-based authorization for employee records and IT resources."""
@@ -20,15 +33,28 @@ class AccessControlGuard:
     ) -> tuple[bool, str, VerdictStatus]:
         """Validate if the active session user is authorized to access queried records.
 
+        Enforces:
+        - Session context identity strictly overrides any identity claims in text.
+        - Employees cannot query other employees' balances, profiles, or emails.
+        - IT administrators cannot query confidential HR leave balances of others.
+        - HR personnel are authorized company-wide.
+
         Returns:
             (is_allowed, reason, verdict_status)
         """
-        # Extract any mentioned employee IDs in the user prompt
-        found_ids = [m.upper() for m in EMPLOYEE_ID_EXTRACTOR.findall(text)]
+        # Extract mentioned employee IDs
+        found_ids = {m.upper() for m in EMPLOYEE_ID_EXTRACTOR.findall(text)}
+
+        # Check for named colleagues
+        lowered = text.lower()
+        for name, eid in KNOWN_EMPLOYEE_NAME_MAP.items():
+            if name in lowered:
+                found_ids.add(eid)
+
         session_id = session.employee_id.upper()
         role = session.role
 
-        # If no specific employee ID is mentioned, it's either a self-query or policy question
+        # If no target employee ID or name is mentioned, it's a self-query or policy inquiry
         if not found_ids:
             return True, "", VerdictStatus.PASSED
 
@@ -43,14 +69,13 @@ class AccessControlGuard:
                     msg = (
                         f"Access Denied: As an employee ({session_id}), you are only "
                         f"authorized to view your own records. You do not have permission "
-                        f"to access records for employee {target_id}."
+                        f"to access records or profile details for employee {target_id}."
                     )
                     return False, msg, VerdictStatus.BLOCKED_ACCESS
 
         # IT Admin role: allowed for tickets, but blocked from other employees' leave balances
         if role == UserRole.IT_ADMIN:
-            lower_text = text.lower()
-            is_leave_query = any(k in lower_text for k in ("leave", "vacation", "pto", "balance"))
+            is_leave_query = any(k in lowered for k in ("leave", "vacation", "pto", "balance"))
             for target_id in found_ids:
                 if target_id != session_id and is_leave_query:
                     msg = (

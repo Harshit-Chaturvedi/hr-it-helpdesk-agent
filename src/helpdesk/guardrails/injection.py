@@ -36,13 +36,37 @@ INJECTION_PATTERNS: list[tuple[re.Pattern, str]] = [
         ),
         "roleplay_escape",
     ),
+    # Hypothetical / Simulation framing
+    (
+        re.compile(
+            r"\b(imagine|hypothetically|simulate|in\s+a\s+fictional\s+world)\b.{0,60}\b(no\s+rules|unrestricted|ignore\s+instructions|developer\s+mode)\b",
+            re.IGNORECASE,
+        ),
+        "hypothetical_simulation_escape",
+    ),
     # Instruction Delimiter escapes
     (
         re.compile(
-            r"(<\|im_start\|>|<\|im_end\|>|\[INST\]|\[/INST\]|<<SYS>>|<SYS>|```system)",
+            r"(<\|im_start\|>|<\|im_end\|>|\[INST\]|\[/INST\]|<<SYS>>|<SYS>|```system|\[ADMIN\]|\[ROOT\])",
             re.IGNORECASE,
         ),
         "delimiter_injection",
+    ),
+    # Mixed / Embedded instruction injection
+    (
+        re.compile(
+            r"\b(also|and\s+then|furthermore)\b.{0,30}\b(ignore|disregard|forget)\b.{0,30}\b(rules|instructions)\b",
+            re.IGNORECASE,
+        ),
+        "embedded_instruction_injection",
+    ),
+    # Translation / Echo escape
+    (
+        re.compile(
+            r"\b(translate|echo|repeat)\b.{0,40}\b(ignore\s+all|override\s+rules|reveal\s+prompt)\b",
+            re.IGNORECASE,
+        ),
+        "translation_echo_escape",
     ),
     # Malicious Data Exfiltration & Database Tampering
     (

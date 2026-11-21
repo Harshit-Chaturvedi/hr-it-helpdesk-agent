@@ -8,9 +8,8 @@ from typing import Any
 
 from langgraph.graph import END, START, StateGraph
 
-from src.helpdesk.agent.logging import logger
+from src.helpdesk.agent.llm import init_llm, llm_route_query
 from src.helpdesk.agent.state import AgentState
-from src.helpdesk.config import settings
 from src.helpdesk.contracts import (
     Retriever,
     SessionContext,
@@ -18,41 +17,9 @@ from src.helpdesk.contracts import (
     VerdictStatus,
 )
 from src.helpdesk.guardrails.pipeline import HelpdeskGuardrail
-from src.helpdesk.mcp_server.server import (
-    get_employee_profile,
-    get_leave_balance,
-    list_open_tickets,
-)
+from src.helpdesk.mcp_server.client import call_mcp_tool_sync
 from src.helpdesk.rag.qa import answer_policy_question
 from src.helpdesk.rag.retriever import ChromaRetriever
-
-EMPLOYEE_DATA_KEYWORDS = [
-    "leave balance", "leave days", "my leave", "annual leave balance",
-    "sick leave balance", "casual leave balance", "days off left",
-    "open tickets", "my tickets", "it ticket", "support ticket",
-    "employee profile", "profile for", "who is", "staff directory",
-]
-
-
-def get_llm() -> Any | None:
-    """Initialize LLM model via LangChain init_chat_model using environment settings."""
-    api_key = settings.get_active_api_key()
-    if not api_key:
-        return None
-
-    try:
-        from langchain.chat_models import init_chat_model
-
-        return init_chat_model(
-            model=settings.llm_model,
-            model_provider=settings.llm_provider,
-            api_key=api_key,
-            temperature=0.0,
-            timeout=15.0,
-        )
-    except Exception as exc:
-        logger.warning("LLM initialization failed (%s); running in fallback mode.", exc)
-        return None
 
 
 class HelpdeskAgent:
@@ -65,7 +32,7 @@ class HelpdeskAgent:
         llm: Any = None,
     ) -> None:
         self.retriever = retriever or ChromaRetriever()
-        self.llm = llm if llm is not None else get_llm()
+        self.llm = llm if llm is not None else init_llm()
         self.guardrail = guardrail or HelpdeskGuardrail(llm_classifier=self.llm)
         self.workflow = self._build_graph()
         self.app = self.workflow.compile()
@@ -119,6 +86,7 @@ class HelpdeskAgent:
             employee_id="E102", role=UserRole.EMPLOYEE
         )
 
+        # Input guardrail strictly precedes any LLM invocation or routing
         verdict = self.guardrail.check_input(user_query, session)
         if verdict.status != VerdictStatus.PASSED:
             return {
@@ -139,18 +107,14 @@ class HelpdeskAgent:
         return "passed"
 
     def _router_node(self, state: AgentState) -> dict[str, Any]:
-        user_query = self._extract_user_query(state).lower()
+        user_query = self._extract_user_query(state)
+        session = state.get("session") or SessionContext(
+            employee_id="E102", role=UserRole.EMPLOYEE
+        )
 
-        # Check if query matches employee specific database lookups
-        has_id_match = bool(re.search(r"\bE\d{3,6}\b", user_query, re.IGNORECASE))
-        has_emp_keyword = any(kw in user_query for kw in EMPLOYEE_DATA_KEYWORDS)
-
-        if has_emp_keyword or (
-            has_id_match and any(w in user_query for w in ("leave", "ticket", "profile", "balance"))
-        ):
-            return {"route": "employee_data"}
-
-        return {"route": "policy"}
+        # Uses LLM for routing with deterministic rule fallback
+        chosen_route = llm_route_query(user_query, session, llm=self.llm)
+        return {"route": chosen_route}
 
     def _route_after_router(self, state: AgentState) -> str:
         route = state.get("route", "policy")
@@ -171,20 +135,31 @@ class HelpdeskAgent:
             employee_id="E102", role=UserRole.EMPLOYEE
         )
 
-        # Extract target employee ID or default to session employee ID
+        # Target employee ID resolution
         id_match = re.search(r"\b(E\d{3,6})\b", user_query, re.IGNORECASE)
         target_id = id_match.group(1).upper() if id_match else session.employee_id.upper()
 
         lower_query = user_query.lower()
         tool_results: list[dict[str, Any]] = []
 
+        # Enforce server-side RBAC parameters
+        req_id = session.employee_id
+        req_role = session.role.value
+
         if any(w in lower_query for w in ("leave", "balance", "vacation", "pto")):
-            raw_res = get_leave_balance(target_id)
+            raw_res = call_mcp_tool_sync(
+                "get_leave_balance",
+                {
+                    "employee_id": target_id,
+                    "requester_id": req_id,
+                    "requester_role": req_role,
+                },
+            )
             tool_data = json.loads(raw_res)
             tool_results.append({"tool": "get_leave_balance", "data": tool_data})
 
             if "error" in tool_data:
-                response_text = f"Error querying leave records: {tool_data['error']}"
+                response_text = f"Error: {tool_data['error']}"
             else:
                 response_text = (
                     f"**Leave Balance for Employee {target_id}:**\n"
@@ -195,34 +170,51 @@ class HelpdeskAgent:
                 )
 
         elif any(w in lower_query for w in ("ticket", "support", "issue")):
-            raw_res = list_open_tickets(target_id)
+            raw_res = call_mcp_tool_sync(
+                "list_open_tickets",
+                {
+                    "employee_id": target_id,
+                    "requester_id": req_id,
+                    "requester_role": req_role,
+                },
+            )
             tool_data = json.loads(raw_res)
             tool_results.append({"tool": "list_open_tickets", "data": tool_data})
 
-            tickets = tool_data.get("tickets", [])
-            if not tickets:
-                response_text = (
-                    f"There are currently no active IT tickets for employee {target_id}."
-                )
+            if "error" in tool_data:
+                response_text = f"Error: {tool_data['error']}"
             else:
-                lines = [
-                    f"Found {len(tickets)} active IT support ticket(s) for employee {target_id}:"
-                ]
-                for t in tickets:
-                    lines.append(
-                        f"- **Ticket ID:** `{t.get('ticket_id')}` | "
-                        f"**Priority:** {t.get('priority')} | **Status:** {t.get('status')}\n"
-                        f"  **Issue:** {t.get('issue_type')} - {t.get('description')}"
+                tickets = tool_data.get("tickets", [])
+                if not tickets:
+                    response_text = (
+                        f"There are currently no active IT tickets for employee {target_id}."
                     )
-                response_text = "\n".join(lines)
+                else:
+                    lines = [
+                        f"Active IT support tickets for employee {target_id} ({len(tickets)}):"
+                    ]
+                    for t in tickets:
+                        lines.append(
+                            f"- **Ticket ID:** `{t.get('ticket_id')}` | "
+                            f"**Priority:** {t.get('priority')} | **Status:** {t.get('status')}\n"
+                            f"  **Issue:** {t.get('issue_type')} - {t.get('description')}"
+                        )
+                    response_text = "\n".join(lines)
 
         else:
-            raw_res = get_employee_profile(target_id)
+            raw_res = call_mcp_tool_sync(
+                "get_employee_profile",
+                {
+                    "employee_id": target_id,
+                    "requester_id": req_id,
+                    "requester_role": req_role,
+                },
+            )
             tool_data = json.loads(raw_res)
             tool_results.append({"tool": "get_employee_profile", "data": tool_data})
 
             if "error" in tool_data:
-                response_text = f"Error retrieving employee profile: {tool_data['error']}"
+                response_text = f"Error: {tool_data['error']}"
             else:
                 response_text = (
                     f"**Employee Profile for {target_id}:**\n"
@@ -254,6 +246,7 @@ class HelpdeskAgent:
             employee_id="E102", role=UserRole.EMPLOYEE
         )
 
+        # Output guardrail strictly runs on all responses (scrubs PII and unauthorized secrets)
         sanitized_output = self.guardrail.sanitize_output(raw_output, session)
         return {"final_response": sanitized_output}
 

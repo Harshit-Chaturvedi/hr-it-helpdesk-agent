@@ -1,29 +1,30 @@
 [project]
-name = "helpdesk-ai-agent"
+name = "hr-it-helpdesk-agent"
 version = "0.1.0"
-description = "Enterprise HR/IT Helpdesk AI Agent with RAG, MCP, Guardrails, and LangGraph"
+description = "HR and IT Helpdesk AI Agent with Vector RAG, FastMCP Database Tools, Guardrails, and LangGraph"
 authors = [{ name = "Lead Engineer", email = "engineer@example.com" }]
 readme = "README.md"
+license = { text = "MIT" }
 requires-python = ">=3.11"
 dependencies = [
-    "langchain>=0.3.0",
-    "langchain-core>=0.3.0",
-    "langgraph>=0.2.0",
-    "mcp>=1.0.0",
-    "langchain-mcp-adapters>=0.1.0",
-    "chromadb>=0.5.0",
-    "pydantic>=2.7.0",
-    "pydantic-settings>=2.2.0",
-    "psycopg[binary]>=3.1.0",
-    "pyyaml>=6.0",
-    "rich>=13.7.0",
+    "langchain==1.3.14",
+    "langchain-core==1.5.0",
+    "langgraph==1.2.9",
+    "mcp==1.30.0",
+    "langchain-mcp-adapters==0.3.2",
+    "chromadb==1.5.9",
+    "pydantic==2.13.4",
+    "pydantic-settings==2.14.2",
+    "psycopg==3.3.9",
+    "pyyaml==6.0.3",
+    "rich==14.3.4",
+    "tenacity==9.1.4",
 ]
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=8.0.0",
-    "pytest-asyncio>=0.23.0",
-    "ruff>=0.4.0",
+    "pytest==9.1.1",
+    "ruff==0.17.6",
 ]
 
 [tool.ruff]

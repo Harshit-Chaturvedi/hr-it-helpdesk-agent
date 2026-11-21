@@ -1,80 +1,141 @@
-"""MCP Client adapter integrating MCP tools with LangChain and LangGraph."""
+"""MCP Client adapter communicating with FastMCP server over stdio or in-process."""
 
 from __future__ import annotations
 
+import asyncio
+import json
+import os
+import sys
 from typing import Any
 
 from langchain_core.tools import BaseTool, StructuredTool
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
 
 from src.helpdesk.contracts import (
-    GetEmployeeProfileInput,
-    GetLeaveBalanceInput,
-    ListOpenTicketsInput,
+    SessionContext,
 )
 from src.helpdesk.mcp_server.server import (
-    get_employee_profile as mcp_get_employee_profile,
+    get_employee_profile as server_get_employee_profile,
 )
 from src.helpdesk.mcp_server.server import (
-    get_leave_balance as mcp_get_leave_balance,
+    get_leave_balance as server_get_leave_balance,
 )
 from src.helpdesk.mcp_server.server import (
-    list_open_tickets as mcp_list_open_tickets,
+    list_open_tickets as server_list_open_tickets,
 )
 
 
-def get_leave_balance_tool_fn(employee_id: str) -> str:
-    """Fetch employee leave balances."""
-    return mcp_get_leave_balance(employee_id)
+async def call_tool_over_stdio(
+    tool_name: str,
+    arguments: dict[str, Any],
+    timeout: float = 10.0,
+) -> str:
+    """Execute an MCP tool call over standard I/O (stdio) subprocess."""
+    server_params = StdioServerParameters(
+        command=sys.executable,
+        args=["-m", "src.helpdesk.mcp_server.server"],
+        env=dict(os.environ),
+    )
+
+    async with (
+        stdio_client(server_params) as (read, write),
+        ClientSession(read, write) as session,
+    ):
+        await asyncio.wait_for(session.initialize(), timeout=timeout)
+        res = await asyncio.wait_for(
+            session.call_tool(tool_name, arguments), timeout=timeout
+        )
+        if res.content and hasattr(res.content[0], "text"):
+            return str(res.content[0].text)
+        return json.dumps({"raw": str(res)})
 
 
-def get_employee_profile_tool_fn(employee_id: str) -> str:
-    """Fetch employee profile details."""
-    return mcp_get_employee_profile(employee_id)
+def call_mcp_tool_sync(
+    tool_name: str,
+    arguments: dict[str, Any],
+    use_stdio: bool = False,
+) -> str:
+    """Call an MCP tool synchronously either over stdio or via server dispatch."""
+    if use_stdio:
+        try:
+            return asyncio.run(call_tool_over_stdio(tool_name, arguments))
+        except Exception:
+            # Fallback to direct server dispatch
+            pass
+
+    if tool_name == "get_leave_balance":
+        return server_get_leave_balance(
+            employee_id=arguments.get("employee_id", ""),
+            requester_id=arguments.get("requester_id"),
+            requester_role=arguments.get("requester_role", "employee"),
+        )
+    if tool_name == "get_employee_profile":
+        return server_get_employee_profile(
+            employee_id=arguments.get("employee_id", ""),
+            requester_id=arguments.get("requester_id"),
+            requester_role=arguments.get("requester_role", "employee"),
+        )
+    if tool_name == "list_open_tickets":
+        return server_list_open_tickets(
+            employee_id=arguments.get("employee_id"),
+            requester_id=arguments.get("requester_id"),
+            requester_role=arguments.get("requester_role", "employee"),
+        )
+
+    return json.dumps({"error": f"Unknown tool: {tool_name}", "status": "not_found"})
 
 
-def list_open_tickets_tool_fn(employee_id: str | None = None) -> str:
-    """Fetch open IT support tickets."""
-    return mcp_list_open_tickets(employee_id)
+def get_helpdesk_mcp_tools(session: SessionContext | None = None) -> list[BaseTool]:
+    """Return LangChain BaseTool wrappers with verified session identity injection."""
+    req_id = session.employee_id if session else "E102"
+    req_role = session.role.value if session else "employee"
 
+    def _leave_balance_tool(employee_id: str) -> str:
+        return call_mcp_tool_sync(
+            "get_leave_balance",
+            {
+                "employee_id": employee_id,
+                "requester_id": req_id,
+                "requester_role": req_role,
+            },
+        )
 
-def get_helpdesk_mcp_tools() -> list[BaseTool]:
-    """Return LangChain-compatible BaseTool representations of MCP server tools."""
+    def _profile_tool(employee_id: str) -> str:
+        return call_mcp_tool_sync(
+            "get_employee_profile",
+            {
+                "employee_id": employee_id,
+                "requester_id": req_id,
+                "requester_role": req_role,
+            },
+        )
+
+    def _tickets_tool(employee_id: str | None = None) -> str:
+        return call_mcp_tool_sync(
+            "list_open_tickets",
+            {
+                "employee_id": employee_id,
+                "requester_id": req_id,
+                "requester_role": req_role,
+            },
+        )
+
     tools: list[BaseTool] = [
         StructuredTool.from_function(
-            func=get_leave_balance_tool_fn,
+            func=_leave_balance_tool,
             name="get_leave_balance",
-            description=(
-                "Retrieve remaining leave balances (annual, sick, casual) for a specific employee. "
-                "Takes employee_id (e.g., 'E102')."
-            ),
-            args_schema=GetLeaveBalanceInput,
+            description="Retrieve leave balances for an employee. Enforces RBAC.",
         ),
         StructuredTool.from_function(
-            func=get_employee_profile_tool_fn,
+            func=_profile_tool,
             name="get_employee_profile",
-            description=(
-                "Retrieve official employee profile information including name, email, department, "
-                "role, and join date for a given employee_id."
-            ),
-            args_schema=GetEmployeeProfileInput,
+            description="Retrieve staff directory profile details. Enforces RBAC.",
         ),
         StructuredTool.from_function(
-            func=list_open_tickets_tool_fn,
+            func=_tickets_tool,
             name="list_open_tickets",
-            description=(
-                "List open and in-progress IT helpdesk support tickets. Can optionally filter "
-                "by employee_id."
-            ),
-            args_schema=ListOpenTicketsInput,
+            description="List active IT tickets for an employee. Enforces RBAC.",
         ),
     ]
     return tools
-
-
-async def get_mcp_tools_via_adapter(session: Any = None) -> list[BaseTool]:
-    """Retrieve tools using langchain-mcp-adapters if an active MCP session is provided."""
-    if session is not None:
-        from langchain_mcp_adapters.tools import load_mcp_tools
-
-        return await load_mcp_tools(session)
-    return get_helpdesk_mcp_tools()
