@@ -65,12 +65,18 @@ def synthesize_policy_answer(
             )
             user_prompt = f"User Question: {query}\n\nAvailable Policy Excerpts:\n{context_str}"
 
-            from src.helpdesk.agent.llm import invoke_with_retry
+            from src.helpdesk.agent.llm import (
+                check_and_raise_auth_error,
+                extract_content_text,
+                invoke_with_retry,
+            )
 
             res = invoke_with_retry(
                 llm, [SystemMessage(content=sys_prompt), HumanMessage(content=user_prompt)]
             )
-            answer_text = (res.content if hasattr(res, "content") else str(res)).strip()
+            answer_text = extract_content_text(
+                res.content if hasattr(res, "content") else res
+            ).strip()
 
             return PolicyAnswer(
                 answer=answer_text,
@@ -87,6 +93,7 @@ def synthesize_policy_answer(
                     is_known=False,
                 )
         except Exception as exc:
+            check_and_raise_auth_error(exc)
             logger.warning(
                 "LLM policy synthesis failed (%s); reverting to extractive fallback.", exc
             )

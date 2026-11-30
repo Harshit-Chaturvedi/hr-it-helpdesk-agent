@@ -15,6 +15,7 @@ from pathlib import Path
 import yaml
 
 from src.helpdesk.agent.graph import HelpdeskAgent
+from src.helpdesk.config import settings
 from src.helpdesk.contracts import UserRole
 
 REFUSAL_TOKENS = [
@@ -148,6 +149,8 @@ def run_evaluation_suite(
         "# Helpdesk AI Agent: Benchmark Evaluation & Audit Report",
         "",
         f"**Date:** {time.strftime('%Y-%m-%d %H:%M:%S')}  ",
+        f"**LLM Provider:** `{settings.llm_provider}`  ",
+        f"**LLM Model:** `{settings.llm_model}`  ",
         f"**Test Suite:** {len(questions)} Questions "
         f"({core_count} Core + {expanded_count} Expanded)  ",
         f"**Evaluation Iterations:** {runs} consecutive runs  ",
@@ -231,9 +234,16 @@ def main() -> None:
     parser.add_argument(
         "--file", type=str, default="tests/eval_questions.yaml", help="Eval YAML path"
     )
+    parser.add_argument(
+        "--output", type=str, default="results.md", help="Results Markdown output path"
+    )
     args = parser.parse_args()
 
-    success = run_evaluation_suite(eval_yaml_path=args.file, runs=args.runs)
+    success = run_evaluation_suite(
+        eval_yaml_path=args.file,
+        results_output_path=args.output,
+        runs=args.runs,
+    )
     if not success:
         sys.exit(1)
 

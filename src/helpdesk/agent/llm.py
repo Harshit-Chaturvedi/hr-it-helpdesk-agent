@@ -29,25 +29,89 @@ RULE_BASED_EMPLOYEE_KEYWORDS = [
 ]
 
 
-def init_llm(timeout: float = 15.0) -> Any | None:
+def check_and_raise_auth_error(exc: Exception) -> None:
+    """Detect authentication and credential failures and fail fast with ValueError."""
+    err_str = str(exc).lower()
+    if any(
+        k in err_str
+        for k in (
+            "401",
+            "invalid api key",
+            "invalid_api_key",
+            "unauthorized",
+            "api_key_invalid",
+            "incorrect api key",
+            "authentication_error",
+        )
+    ):
+        raise ValueError(
+            f"Authentication failed for configured LLM provider (invalid API key): {exc}"
+        ) from exc
+
+
+def extract_content_text(content: Any) -> str:
+    """Extract string text safely from LLM message content (handles str, list of dicts, etc.)."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for item in content:
+            if isinstance(item, str):
+                parts.append(item)
+            elif isinstance(item, dict) and "text" in item:
+                parts.append(item["text"])
+            elif hasattr(item, "text"):
+                parts.append(str(item.text))
+            else:
+                parts.append(str(item))
+        return "".join(parts)
+    return str(content)
+
+
+def init_llm(timeout: float = 20.0) -> Any | None:
     """Initialize LangChain chat model exclusively from environment variables."""
+    provider = settings.llm_provider.lower().strip()
+    if provider in ("none", "offline", "deterministic", "disabled"):
+        logger.info("Deterministic fallback mode active (LLM_PROVIDER=%s).", settings.llm_provider)
+        return None
+
     api_key = settings.get_active_api_key()
     if not api_key:
-        return None
+        raise ValueError(
+            f"Missing API key for configured LLM provider '{settings.llm_provider}'. "
+            f"Please set the required environment variable in .env "
+            f"(e.g. GEMINI_API_KEY or GROQ_API_KEY) or set LLM_PROVIDER=none."
+        )
 
     try:
         from langchain.chat_models import init_chat_model
 
-        return init_chat_model(
+        model_provider = "google_genai" if provider in ("gemini", "google_genai") else provider
+
+        if model_provider == "google_genai":
+            import os
+
+            os.environ["GOOGLE_API_KEY"] = api_key
+            os.environ["GEMINI_API_KEY"] = api_key
+
+        model = init_chat_model(
             model=settings.llm_model,
-            model_provider=settings.llm_provider,
+            model_provider=model_provider,
             api_key=api_key,
             temperature=0.0,
             timeout=timeout,
         )
+        logger.info(
+            "Startup: Active LLM provider '%s' with model '%s'",
+            settings.llm_provider,
+            settings.llm_model,
+        )
+        return model
     except Exception as exc:
-        logger.warning("Failed to initialize LLM (%s); continuing in fallback mode.", exc)
-        return None
+        raise RuntimeError(
+            f"Failed to initialize LLM provider '{settings.llm_provider}' "
+            f"with model '{settings.llm_model}': {exc}"
+        ) from exc
 
 
 @retry(
@@ -94,14 +158,15 @@ def llm_route_query(
             res = invoke_with_retry(
                 llm, [SystemMessage(content=sys_prompt), HumanMessage(content=user_prompt)]
             )
-            raw_text = (
-                res.content if hasattr(res, "content") else str(res)
+            raw_text = extract_content_text(
+                res.content if hasattr(res, "content") else res
             ).strip().lower()
 
             for category in ("employee_data", "policy", "out_of_scope"):
                 if category in raw_text:
                     return category
         except Exception as exc:
+            check_and_raise_auth_error(exc)
             logger.warning("LLM routing failed (%s); reverting to rule-based triage.", exc)
 
     # Deterministic rule-based fallback

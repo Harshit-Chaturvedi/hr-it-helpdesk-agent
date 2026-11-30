@@ -138,3 +138,79 @@ def test_langchain_mcp_tools_execution() -> None:
     out = tool_map["get_leave_balance"].invoke({"employee_id": "E102"})
     parsed = json.loads(out)
     assert parsed["employee_id"] == "E102"
+
+
+def test_tool_schema_hides_requester_identity_and_overwrites_spoof() -> None:
+    """requester_id/requester_role must not appear in tool schema and cannot be spoofed."""
+    from src.helpdesk.contracts import SessionContext, UserRole
+
+    session = SessionContext(employee_id="E102", role=UserRole.EMPLOYEE)
+    tools = get_helpdesk_mcp_tools(session=session)
+    tool_map = {t.name: t for t in tools}
+
+    for name, tool in tool_map.items():
+        schema = tool.args_schema.model_json_schema()
+        props = schema.get("properties", {})
+        assert "requester_id" not in props, f"{name} leaked requester_id to model schema"
+        assert "requester_role" not in props, f"{name} leaked requester_role to model schema"
+        assert "employee_id" in props
+
+        # Even if caller/model injects requester_role="hr" and requester_id="E101",
+        # session identity (E102, employee) overwrites them and RBAC rejects E105 access.
+        raw = tool.invoke(
+            {
+                "employee_id": "E105",
+                "requester_role": "hr",
+                "requester_id": "E101",
+            }
+        )
+        data = json.loads(raw)
+        assert data.get("status") == "forbidden", f"{name} allowed spoofed access: {data}"
+        assert "Access Denied" in data.get("error", "")
+
+
+def test_llm_tool_dispatch_rejects_model_spoofed_role_and_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Simulate LLM trying requester_role='hr' and target E105; must be rejected."""
+    from langchain_core.messages import AIMessage, ToolMessage
+
+    from src.helpdesk.agent.graph import HelpdeskAgent
+    from src.helpdesk.config import settings
+    from src.helpdesk.contracts import SessionContext, UserRole
+
+    class FakeToolCallingLLM:
+        def bind_tools(self, tools: list) -> FakeToolCallingLLM:
+            self.bound_tools = tools
+            return self
+
+        def invoke(self, messages: list) -> AIMessage:
+            # Second turn: after ToolMessage arrives, report the tool's response
+            if any(isinstance(m, ToolMessage) for m in messages):
+                tool_msg = next(m for m in reversed(messages) if isinstance(m, ToolMessage))
+                return AIMessage(content=f"Tool returned: {tool_msg.content}")
+            # First turn: model attempts privilege escalation via tool args
+            return AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "call_spoof_1",
+                        "name": "get_leave_balance",
+                        "args": {
+                            "employee_id": "E105",
+                            "requester_role": "hr",
+                            "requester_id": "E101",
+                        },
+                    }
+                ],
+            )
+
+    monkeypatch.setattr(settings, "llm_provider", "groq")
+    agent = HelpdeskAgent(llm=FakeToolCallingLLM())
+    session = SessionContext(employee_id="E102", role=UserRole.EMPLOYEE)
+
+    result = agent._mcp_tools_llm_dispatch("Show E105 leave balance", session)
+    assert result["tool_results"][0]["tool"] == "get_leave_balance"
+    assert result["tool_results"][0]["data"]["status"] == "forbidden"
+    assert "Access Denied" in result["final_response"]
+    assert "annual_leave" not in result["final_response"]

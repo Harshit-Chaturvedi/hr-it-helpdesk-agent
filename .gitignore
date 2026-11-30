@@ -3,8 +3,10 @@ __pycache__/
 *.py[cod]
 *$py.class
 
-# Environments
+# Environments and Secrets
 .env
+.env.*
+!.env.example
 .venv/
 env/
 venv/
@@ -18,9 +20,15 @@ htmlcov/
 
 # Databases and Chroma
 *.db
+*.sqlite
 *.sqlite3
 chroma_db/
 db_data/
+
+# Logs and Caches
+logs/
+*.log
+.cache/
 
 # IDE / Editor files
 .vscode/

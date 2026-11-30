@@ -6,10 +6,18 @@ import json
 import re
 from typing import Any
 
+from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from langgraph.graph import END, START, StateGraph
 
-from src.helpdesk.agent.llm import init_llm, llm_route_query
+from src.helpdesk.agent.llm import (
+    check_and_raise_auth_error,
+    extract_content_text,
+    init_llm,
+    invoke_with_retry,
+    llm_route_query,
+)
 from src.helpdesk.agent.state import AgentState
+from src.helpdesk.config import settings
 from src.helpdesk.contracts import (
     Retriever,
     SessionContext,
@@ -17,7 +25,7 @@ from src.helpdesk.contracts import (
     VerdictStatus,
 )
 from src.helpdesk.guardrails.pipeline import HelpdeskGuardrail
-from src.helpdesk.mcp_server.client import call_mcp_tool_sync
+from src.helpdesk.mcp_server.client import call_mcp_tool_sync, get_helpdesk_mcp_tools
 from src.helpdesk.rag.qa import answer_policy_question
 from src.helpdesk.rag.retriever import ChromaRetriever
 
@@ -135,6 +143,118 @@ class HelpdeskAgent:
             employee_id="E102", role=UserRole.EMPLOYEE
         )
 
+        # Keep regex dispatch strictly as a fallback when LLM_PROVIDER=none (or llm is None)
+        if self.llm is None or settings.llm_provider.lower().strip() in (
+            "none",
+            "offline",
+            "disabled",
+        ):
+            return self._mcp_tools_regex_fallback(user_query, session)
+
+        return self._mcp_tools_llm_dispatch(user_query, session)
+
+    def _mcp_tools_llm_dispatch(
+        self, user_query: str, session: SessionContext
+    ) -> dict[str, Any]:
+        """Let the LLM select and invoke MCP tools via LangChain tool binding."""
+        tools = get_helpdesk_mcp_tools(session=session)
+        tools_by_name = {t.name: t for t in tools}
+        llm_with_tools = self.llm.bind_tools(tools)
+
+        sys_prompt = (
+            "You are an enterprise HR and IT Helpdesk assistant with read-only access to "
+            "employee tools: get_leave_balance, get_employee_profile, and list_open_tickets.\n"
+            f"The authenticated session user is employee_id='{session.employee_id}' "
+            f"with role='{session.role.value}'.\n"
+            "Instructions:\n"
+            "1. Select and invoke the appropriate tool(s) to answer the user's request.\n"
+            f"2. If the user asks about 'my' or 'I' (self-query), pass "
+            f"employee_id='{session.employee_id}'.\n"
+            "3. If the user asks about another specific employee ID (e.g. 'E105'), pass that "
+            "target employee_id to the tool; the server enforces RBAC.\n"
+            "4. If a tool returns an Access Denied error, state 'Access Denied:' clearly and "
+            "do NOT fabricate or leak any employee data.\n"
+            "5. Format leave balances with heading 'Leave Balance for Employee <employee_id>:' "
+            "and 'Annual Leave: <N> days', 'Sick Leave: <N> days', and 'Casual Leave: <N> days'. "
+            "Format tickets with Ticket ID, Priority, Status, and Issue description."
+        )
+
+        messages: list[Any] = [
+            SystemMessage(content=sys_prompt),
+            HumanMessage(content=user_query),
+        ]
+        tool_results: list[dict[str, Any]] = []
+        final_text = ""
+
+        for _ in range(3):
+            try:
+                ai_msg = invoke_with_retry(llm_with_tools, messages)
+            except Exception as exc:
+                check_and_raise_auth_error(exc)
+                raise
+
+            tool_calls = getattr(ai_msg, "tool_calls", None) or []
+            if not tool_calls:
+                final_text = extract_content_text(
+                    ai_msg.content if hasattr(ai_msg, "content") else ai_msg
+                ).strip()
+                break
+
+            messages.append(ai_msg)
+            for tc in tool_calls:
+                tool_name = tc.get("name", "")
+                raw_args = dict(tc.get("args") or {})
+                # Defense-in-depth: strip any requester_id/requester_role if supplied
+                raw_args.pop("requester_id", None)
+                raw_args.pop("requester_role", None)
+
+                tool_obj = tools_by_name.get(tool_name)
+                if tool_obj is None:
+                    raw_res = json.dumps(
+                        {"error": f"Unknown tool: {tool_name}", "status": "not_found"}
+                    )
+                else:
+                    if not raw_args.get("employee_id") and tool_name in (
+                        "get_leave_balance",
+                        "get_employee_profile",
+                    ):
+                        raw_args["employee_id"] = session.employee_id
+                    raw_res = tool_obj.invoke(raw_args)
+
+                try:
+                    parsed = json.loads(raw_res)
+                except Exception:
+                    parsed = {"raw": raw_res}
+                tool_results.append({"tool": tool_name, "data": parsed})
+
+                messages.append(
+                    ToolMessage(
+                        content=str(raw_res),
+                        tool_call_id=tc.get("id", tool_name),
+                    )
+                )
+        else:
+            try:
+                final_msg = invoke_with_retry(self.llm, messages)
+                final_text = extract_content_text(
+                    final_msg.content if hasattr(final_msg, "content") else final_msg
+                ).strip()
+            except Exception as exc:
+                check_and_raise_auth_error(exc)
+                raise
+
+        if not final_text and tool_results:
+            final_text = json.dumps(tool_results)
+
+        return {
+            "tool_results": tool_results,
+            "final_response": final_text,
+        }
+
+    def _mcp_tools_regex_fallback(
+        self, user_query: str, session: SessionContext
+    ) -> dict[str, Any]:
+        """Deterministic regex tool dispatch used ONLY when LLM_PROVIDER=none."""
         # Target employee ID resolution
         id_match = re.search(r"\b(E\d{3,6})\b", user_query, re.IGNORECASE)
         target_id = id_match.group(1).upper() if id_match else session.employee_id.upper()

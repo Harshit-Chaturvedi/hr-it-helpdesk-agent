@@ -15,6 +15,7 @@ IN_SCOPE_KEYWORDS = {
     "credentials", "ticket", "support", "helpdesk", "onboarding", "orientation",
     "benefits", "insurance", "buddy", "probation", "policy", "guidelines",
     "balance", "profile", "department", "employee", "manager", "hr", "it",
+    "abroad", "overseas", "relocation", "international", "telework",
 }
 
 # Explicitly out-of-scope topics

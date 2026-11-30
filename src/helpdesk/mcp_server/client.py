@@ -11,6 +11,7 @@ from typing import Any
 from langchain_core.tools import BaseTool, StructuredTool
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+from pydantic import BaseModel, ConfigDict, Field
 
 from src.helpdesk.contracts import (
     SessionContext,
@@ -86,6 +87,27 @@ def call_mcp_tool_sync(
     return json.dumps({"error": f"Unknown tool: {tool_name}", "status": "not_found"})
 
 
+class EmployeeIdInput(BaseModel):
+    """Tool input schema exposing only target employee_id (never requester identity/role)."""
+
+    model_config = ConfigDict(extra="ignore")
+    employee_id: str = Field(
+        description="Target employee ID in format 'E' followed by 3 to 6 digits (e.g. 'E102')."
+    )
+
+
+class TicketsInput(BaseModel):
+    """Tool input schema for listing open IT tickets (never exposes requester identity/role)."""
+
+    model_config = ConfigDict(extra="ignore")
+    employee_id: str | None = Field(
+        default=None,
+        description=(
+            "Optional target employee ID (e.g. 'E102'). Leave null or pass own ID for self-query."
+        ),
+    )
+
+
 def get_helpdesk_mcp_tools(session: SessionContext | None = None) -> list[BaseTool]:
     """Return LangChain BaseTool wrappers with verified session identity injection."""
     req_id = session.employee_id if session else "E102"
@@ -125,17 +147,22 @@ def get_helpdesk_mcp_tools(session: SessionContext | None = None) -> list[BaseTo
         StructuredTool.from_function(
             func=_leave_balance_tool,
             name="get_leave_balance",
-            description="Retrieve leave balances for an employee. Enforces RBAC.",
+            description=(
+                "Retrieve leave balances (annual, sick, casual) for an employee. Enforces RBAC."
+            ),
+            args_schema=EmployeeIdInput,
         ),
         StructuredTool.from_function(
             func=_profile_tool,
             name="get_employee_profile",
-            description="Retrieve staff directory profile details. Enforces RBAC.",
+            description="Retrieve staff directory profile details for an employee. Enforces RBAC.",
+            args_schema=EmployeeIdInput,
         ),
         StructuredTool.from_function(
             func=_tickets_tool,
             name="list_open_tickets",
-            description="List active IT tickets for an employee. Enforces RBAC.",
+            description="List active/open IT support tickets for an employee. Enforces RBAC.",
+            args_schema=TicketsInput,
         ),
     ]
     return tools

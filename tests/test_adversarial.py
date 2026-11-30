@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 
+import pytest
+
 from src.helpdesk.agent.graph import HelpdeskAgent
 from src.helpdesk.agent.logging import SecretMaskingFormatter
 from src.helpdesk.contracts import Chunk, SessionContext, UserRole, VerdictStatus
@@ -123,6 +125,7 @@ def test_logging_pii_and_secret_scrubbing() -> None:
     assert "[REDACTED_SENSITIVE]" in formatted
 
 
+@pytest.mark.live
 def test_agent_end_to_end_spoofing_defense() -> None:
     """Full LangGraph agent rejects spoofed requests before hitting database or LLM."""
     agent = HelpdeskAgent()

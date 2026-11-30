@@ -74,11 +74,16 @@ class Settings(BaseSettings):
 
     def get_active_api_key(self) -> str | None:
         """Resolve the active API key according to the configured LLM provider."""
-        provider = self.llm_provider.lower()
+        provider = self.llm_provider.lower().strip()
         if provider == "openai":
             return self.openai_api_key
         if provider in ("google_genai", "gemini"):
-            return self.gemini_api_key or self.google_api_key
+            key = self.gemini_api_key or self.google_api_key
+            if key:
+                import os
+                os.environ["GOOGLE_API_KEY"] = key
+                os.environ["GEMINI_API_KEY"] = key
+            return key
         if provider == "groq":
             return self.groq_api_key
         if provider == "anthropic":

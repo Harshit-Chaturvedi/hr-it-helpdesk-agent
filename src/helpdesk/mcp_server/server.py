@@ -40,7 +40,21 @@ def get_leave_balance(
 
     role = requester_role.lower().strip()
 
-    # Server-side RBAC Enforcement
+    # Server-side RBAC & Role Verification
+    req_profile = get_employee_profile_db(effective_req)
+    if role in ("hr", "it_admin") and (
+        req_profile is None or req_profile.role.lower().strip() != role
+    ):
+            return json.dumps(
+                {
+                    "error": (
+                        f"Access Denied: Requester {effective_req} is not authorized "
+                        f"to assume role '{role}' without server-side verification."
+                    ),
+                    "status": "forbidden",
+                }
+            )
+
     if role == "employee" and effective_req != clean_target:
         return json.dumps(
             {
@@ -97,6 +111,21 @@ def get_employee_profile(
 
     role = requester_role.lower().strip()
 
+    # Server-side RBAC & Role Verification
+    req_profile = get_employee_profile_db(effective_req)
+    if role in ("hr", "it_admin") and (
+        req_profile is None or req_profile.role.lower().strip() != role
+    ):
+            return json.dumps(
+                {
+                    "error": (
+                        f"Access Denied: Requester {effective_req} is not authorized "
+                        f"to assume role '{role}' without server-side verification."
+                    ),
+                    "status": "forbidden",
+                }
+            )
+
     if role == "employee" and effective_req != clean_target:
         return json.dumps(
             {
@@ -139,6 +168,19 @@ def list_open_tickets(
         clean_req = validate_employee_id(requester_id) if requester_id else None
     except ValueError as exc:
         return json.dumps({"error": str(exc), "status": "invalid_input"})
+
+    if clean_req and role in ("hr", "it_admin"):
+        req_profile = get_employee_profile_db(clean_req)
+        if req_profile is None or req_profile.role.lower().strip() != role:
+            return json.dumps(
+                {
+                    "error": (
+                        f"Access Denied: Requester {clean_req} is not authorized "
+                        f"to assume role '{role}' without server-side verification."
+                    ),
+                    "status": "forbidden",
+                }
+            )
 
     if role == "employee":
         if clean_target and clean_req and clean_target != clean_req:

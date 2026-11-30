@@ -40,3 +40,6 @@ minversion = "8.0"
 addopts = "-ra -q --import-mode=importlib"
 testpaths = ["tests"]
 pythonpath = ["src", "."]
+markers = [
+    "live: tests that require live external LLM API calls over network",
+]

@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import pytest
+
 from src.helpdesk.agent.graph import HelpdeskAgent
 from src.helpdesk.contracts import UserRole
+
+pytestmark = pytest.mark.live
 
 
 def test_agent_policy_question() -> None:
