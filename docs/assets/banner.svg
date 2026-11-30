@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-label="HR and IT Helpdesk AI Agent Banner">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0b1120"/>
+      <stop offset="55%" stop-color="#111c33"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="accentBlue" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#6366f1"/>
+    </linearGradient>
+    <linearGradient id="accentEmerald" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#059669"/>
+    </linearGradient>
+    <linearGradient id="accentAmber" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fbbf24"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#1e293b" stroke-width="1"/>
+    </pattern>
+  </defs>
+
+  <!-- Background -->
+  <rect width="1200" height="320" rx="16" fill="url(#bgGrad)"/>
+  <rect width="1200" height="320" rx="16" fill="url(#grid)" opacity="0.45"/>
+
+  <!-- Subtle Glow Circles -->
+  <circle cx="960" cy="160" r="150" fill="#38bdf8" opacity="0.06"/>
+  <circle cx="180" cy="70" r="110" fill="#6366f1" opacity="0.07"/>
+
+  <!-- Left Title & Tagline -->
+  <text x="72" y="138" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="44" font-weight="700" fill="#f8fafc" letter-spacing="-0.5">
+    HR &amp; IT Helpdesk AI Agent
+  </text>
+  <text x="74" y="182" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="20" font-weight="400" fill="#94a3b8">
+    Cited Policy RAG  ·  Session-Bound MCP Tools  ·  Layered Guardrails
+  </text>
+
+  <!-- Subtle Accent Bar -->
+  <rect x="74" y="210" width="96" height="4" rx="2" fill="url(#accentBlue)"/>
+
+  <!-- Abstract Icon 1: Policy Documents (RAG) -->
+  <g transform="translate(800, 96)">
+    <rect x="14" y="-10" width="76" height="96" rx="8" fill="#1e293b" stroke="#334155" stroke-width="2"/>
+    <rect x="0" y="4" width="76" height="96" rx="8" fill="#0f172a" stroke="url(#accentBlue)" stroke-width="2"/>
+    <line x1="16" y1="28" x2="60" y2="28" stroke="#38bdf8" stroke-width="4" stroke-linecap="round"/>
+    <line x1="16" y1="46" x2="54" y2="46" stroke="#64748b" stroke-width="3" stroke-linecap="round"/>
+    <line x1="16" y1="62" x2="60" y2="62" stroke="#64748b" stroke-width="3" stroke-linecap="round"/>
+    <line x1="16" y1="78" x2="44" y2="78" stroke="#64748b" stroke-width="3" stroke-linecap="round"/>
+  </g>
+
+  <!-- Abstract Icon 2: Database (MCP) -->
+  <g transform="translate(925, 106)">
+    <path d="M 0 16 L 0 80 C 0 90 38 96 42 96 C 46 96 84 90 84 80 L 84 16 Z" fill="#0f172a" stroke="url(#accentAmber)" stroke-width="2"/>
+    <ellipse cx="42" cy="16" rx="42" ry="13" fill="#1e293b" stroke="url(#accentAmber)" stroke-width="2"/>
+    <path d="M 0 42 C 0 51 84 51 84 42" fill="none" stroke="#f59e0b" stroke-width="1.8" opacity="0.8"/>
+    <path d="M 0 64 C 0 73 84 73 84 64" fill="none" stroke="#f59e0b" stroke-width="1.8" opacity="0.8"/>
+  </g>
+
+  <!-- Abstract Icon 3: Security Shield (Guardrails) -->
+  <g transform="translate(1045, 96)">
+    <path d="M 44 0 L 88 18 L 88 54 C 88 84 68 104 44 116 C 20 104 0 84 0 54 L 0 18 Z" fill="#0f172a" stroke="url(#accentEmerald)" stroke-width="2.5"/>
+    <path d="M 28 58 L 40 70 L 64 42" fill="none" stroke="#34d399" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>
