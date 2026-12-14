@@ -43,10 +43,17 @@ class DatabaseManager:
         self,
         db_path: Path | str | None = None,
         database_url: str | None = None,
+        delete_database_url: str | None = None,
         use_sqlite_fallback: bool | None = None,
     ) -> None:
         self.db_path = Path(db_path or settings.sqlite_db_path)
         self.database_url = database_url or settings.database_url
+        if delete_database_url is not None:
+            self.delete_database_url = delete_database_url
+        elif database_url is not None:
+            self.delete_database_url = database_url
+        else:
+            self.delete_database_url = settings.delete_database_url or self.database_url
         self.use_sqlite_fallback = (
             settings.use_sqlite_fallback
             if use_sqlite_fallback is None
@@ -114,7 +121,7 @@ class DatabaseManager:
 
             counts: list[int] = []
             with (
-                psycopg.connect(self.database_url, connect_timeout=3) as conn,
+                psycopg.connect(self.delete_database_url, connect_timeout=3) as conn,
                 conn.transaction(),
                 conn.cursor() as cur,
             ):

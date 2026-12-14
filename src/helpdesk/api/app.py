@@ -22,15 +22,14 @@ from src.helpdesk.config import settings
 from src.helpdesk.contracts import SessionContext, UserRole
 from src.helpdesk.mcp_server.db import (
     DatabaseManager,
-    delete_company_data_db,
     delete_employee_data_db,
+    get_employee_profile_db,
     validate_company_id,
     validate_employee_id,
 )
 from src.helpdesk.rag.upload import (
     MAX_POLICY_FILE_BYTES,
     PolicyUploadError,
-    delete_company_vectors_and_files,
     upload_and_index_policy,
 )
 
@@ -139,6 +138,37 @@ def create_app(
             audience=resolved_audience,
         )
 
+    def _require_verified_hr(session: SessionContext, action: str) -> None:
+        if session.role != UserRole.HR:
+            audit_logger.log_event(
+                company_id=session.company_id,
+                employee_id=session.employee_id,
+                role=session.role.value,
+                action=action,
+                outcome="denied",
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only HR users may perform this action.",
+            )
+        profile = get_employee_profile_db(
+            session.employee_id,
+            company_id=session.company_id,
+            db=db,
+        )
+        if profile is None or profile.role.lower() != UserRole.HR.value:
+            audit_logger.log_event(
+                company_id=session.company_id,
+                employee_id=session.employee_id,
+                role=session.role.value,
+                action=action,
+                outcome="denied",
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Caller is not an active HR user in this company.",
+            )
+
     def _enforce_rate_limit(session: SessionContext, action: str) -> None:
         try:
             rate_limiter.check_and_record(
@@ -231,18 +261,7 @@ def create_app(
         file: UploadFile = File(...),
         session: SessionContext = Depends(get_current_session),
     ) -> dict[str, Any]:
-        if session.role != UserRole.HR:
-            audit_logger.log_event(
-                company_id=session.company_id,
-                employee_id=session.employee_id,
-                role=session.role.value,
-                action="policy_upload",
-                outcome="denied",
-            )
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Only HR users may upload company policy documents.",
-            )
+        await run_in_threadpool(_require_verified_hr, session, "policy_upload")
 
         _enforce_rate_limit(session, "policy_upload")
         raw = await file.read(MAX_POLICY_FILE_BYTES + 1)
@@ -280,12 +299,8 @@ def create_app(
         return result
 
     @app.get("/usage")
-    def get_usage(session: SessionContext = Depends(get_current_session)) -> dict[str, Any]:
-        if session.role != UserRole.HR:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Only HR users may view company usage metrics.",
-            )
+    async def get_usage(session: SessionContext = Depends(get_current_session)) -> dict[str, Any]:
+        await run_in_threadpool(_require_verified_hr, session, "usage_read")
         audit_logger.log_event(
             company_id=session.company_id,
             employee_id=session.employee_id,
@@ -296,15 +311,11 @@ def create_app(
         return usage_tracker.get_company_usage(session.company_id)
 
     @app.get("/audit-logs")
-    def get_audit_logs(
+    async def get_audit_logs(
         limit: int = 100,
         session: SessionContext = Depends(get_current_session),
     ) -> dict[str, Any]:
-        if session.role != UserRole.HR:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Only HR users may view company audit logs.",
-            )
+        await run_in_threadpool(_require_verified_hr, session, "audit_read")
         bounded_limit = max(1, min(limit, 500))
         events = audit_logger.read_company_events(session.company_id, limit=bounded_limit)
         return {"company_id": session.company_id, "events": events}
@@ -314,18 +325,7 @@ def create_app(
         employee_id: str,
         session: SessionContext = Depends(get_current_session),
     ) -> dict[str, Any]:
-        if session.role != UserRole.HR:
-            audit_logger.log_event(
-                company_id=session.company_id,
-                employee_id=session.employee_id,
-                role=session.role.value,
-                action="delete_employee",
-                outcome="denied",
-            )
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Only HR users may delete employee data.",
-            )
+        await run_in_threadpool(_require_verified_hr, session, "delete_employee")
         try:
             clean_target = validate_employee_id(employee_id)
         except ValueError as exc:
@@ -361,47 +361,6 @@ def create_app(
             "company_id": session.company_id,
             "employee_id": clean_target,
             **counts,
-        }
-
-    @app.delete("/company")
-    async def delete_company(
-        session: SessionContext = Depends(get_current_session),
-    ) -> dict[str, Any]:
-        if session.role != UserRole.HR:
-            audit_logger.log_event(
-                company_id=session.company_id,
-                employee_id=session.employee_id,
-                role=session.role.value,
-                action="delete_company",
-                outcome="denied",
-            )
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Only HR users may delete company data.",
-            )
-
-        db_counts = await run_in_threadpool(
-            delete_company_data_db,
-            company_id=session.company_id,
-            db=db,
-        )
-        rag_counts = await run_in_threadpool(
-            delete_company_vectors_and_files,
-            company_id=session.company_id,
-            policies_dir=policies_dir,
-            persist_dir=chroma_persist_dir,
-        )
-        audit_logger.log_event(
-            company_id=session.company_id,
-            employee_id=session.employee_id,
-            role=session.role.value,
-            action="delete_company",
-            outcome="success",
-        )
-        return {
-            "company_id": session.company_id,
-            **db_counts,
-            **rag_counts,
         }
 
     return app

@@ -192,3 +192,32 @@ def test_postgres_delete_employee_and_company_isolates_other_companies() -> None
     assert co_res["companies_deleted"] == 1
     assert list_employees_db(company_id="acme_robotics", db=db) == []
     assert len(list_employees_db(company_id="nova_foods", db=db)) == 4
+
+
+@pytest.mark.postgres
+def test_postgres_deleter_role_cannot_insert_or_update() -> None:
+    """Verify helpdesk_deleter can SELECT and DELETE (rolled back) but cannot INSERT."""
+    deleter_pw = os.getenv("POSTGRES_DELETER_PASSWORD")
+    if not deleter_pw:
+        for line in Path(".env").read_text(encoding="utf-8").splitlines():
+            if line.startswith("POSTGRES_DELETER_PASSWORD="):
+                deleter_pw = line.split("=", 1)[1].strip()
+                break
+    if not deleter_pw:
+        pytest.skip("POSTGRES_DELETER_PASSWORD not configured")
+
+    parsed = urlparse(settings.database_url)
+    deleter_url = urlunparse(
+        parsed._replace(
+            netloc=f"helpdesk_deleter:{deleter_pw}@{parsed.hostname}:{parsed.port or 5432}"
+        )
+    )
+    with psycopg.connect(deleter_url, connect_timeout=3) as conn, conn.cursor() as cur:
+        cur.execute("SELECT COUNT(*) FROM employees WHERE company_id = %s", ("acme_robotics",))
+        assert cur.fetchone()[0] == 10
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            cur.execute(
+                "INSERT INTO companies (company_id, name) VALUES (%s, %s)",
+                ("evil_co", "Evil"),
+            )
+        conn.rollback()

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import shutil
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -76,20 +77,31 @@ def upload_and_index_policy(
     if not text.strip():
         raise PolicyUploadError("Uploaded policy file contains only whitespace.", status_code=400)
 
-    base_dir = Path(policies_dir or settings.policies_dir) / clean_cid
-    base_dir.mkdir(parents=True, exist_ok=True)
-    dest_path = base_dir / safe_name
-    dest_path.write_text(text, encoding="utf-8")
+    with tempfile.TemporaryDirectory() as tmpdir:
+        staged_path = Path(tmpdir) / safe_name
+        staged_path.write_text(text, encoding="utf-8")
+        chunks = chunk_markdown_file(staged_path)
 
     retriever = ChromaRetriever(
         persist_dir=persist_dir or settings.chroma_persist_dir,
         company_id=clean_cid,
         create_if_missing=True,
     )
-    # Replace any previously indexed chunks for this source filename
-    retriever.delete_by_source(safe_name)
-    chunks = chunk_markdown_file(dest_path)
-    indexed = retriever.add_chunks(chunks)
+    old_snapshot = retriever.get_raw_by_source(safe_name)
+    try:
+        # Replace any previously indexed chunks for this source filename
+        retriever.delete_by_source(safe_name)
+        indexed = retriever.add_chunks(chunks)
+    except Exception:
+        # Roll back to previous vectors if re-indexing fails; disk file was not touched yet
+        retriever.delete_by_source(safe_name)
+        retriever.restore_raw(old_snapshot)
+        raise
+
+    base_dir = Path(policies_dir or settings.policies_dir) / clean_cid
+    base_dir.mkdir(parents=True, exist_ok=True)
+    dest_path = base_dir / safe_name
+    dest_path.write_text(text, encoding="utf-8")
 
     return {
         "company_id": clean_cid,

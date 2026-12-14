@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from db.seed import seed_sqlite
@@ -17,6 +18,7 @@ from src.helpdesk.mcp_server.db import (
     list_employees_db,
     list_open_tickets_db,
 )
+from src.helpdesk.ops.delete_company import run_delete_company
 from src.helpdesk.rag.retriever import ChromaRetriever
 from src.helpdesk.rag.upload import MAX_POLICY_FILE_BYTES
 
@@ -44,6 +46,11 @@ def _make_client(
     rate_limit_per_user: int = 30,
     rate_limit_per_company: int = 200,
 ) -> TestClient:
+    if db is None:
+        db_path = tmp_path / "default_test.db"
+        if not db_path.exists():
+            seed_sqlite(db_path)
+        db = DatabaseManager(db_path=db_path, use_sqlite_fallback=True)
     app = create_app(
         agent=_DummyAgent(),  # type: ignore[arg-type]
         company_secrets=SECRETS,
@@ -287,9 +294,9 @@ def test_delete_employee_and_company_isolates_other_companies(tmp_path: Path) ->
         == 200
     )
 
-    # Non-HR cannot delete employee or company
+    # Non-HR cannot delete employee, and DELETE /company is not on the public API
     assert client.delete("/employees/E102", headers=acme_emp).status_code == 403
-    assert client.delete("/company", headers=acme_emp).status_code == 403
+    assert client.delete("/company", headers=acme_hr).status_code == 404
 
     # Delete E102 in acme_robotics -> nova_foods E102 must remain intact
     del_emp = client.delete("/employees/E102", headers=acme_hr)
@@ -302,13 +309,137 @@ def test_delete_employee_and_company_isolates_other_companies(tmp_path: Path) ->
     nova_e102 = get_employee_profile_db("E102", company_id="nova_foods", db=db)
     assert nova_e102 is not None and nova_e102.name == "Bob Chen"
 
-    # Delete entire acme_robotics company -> DB, files, and vectors removed; nova_foods untouched
-    del_co = client.delete("/company", headers=acme_hr)
-    assert del_co.status_code == 200
-    del_data = del_co.json()
-    assert del_data["companies_deleted"] == 1
-    assert del_data["vectors_deleted"] is True
-    assert del_data["policy_files_deleted"] is True
+
+def test_hr_endpoints_verify_caller_in_db(tmp_path: Path) -> None:
+    db_path = tmp_path / "test.db"
+    seed_sqlite(db_path)
+    db = DatabaseManager(db_path=db_path, use_sqlite_fallback=True)
+    client = _make_client(tmp_path, db=db)
+
+    # 1. Nonexistent caller claiming HR role
+    ghost_hr = _auth("acme_robotics", "E999", "hr")
+    # 2. Plain employee (E102) whose JWT claims HR role
+    spoofed_hr = _auth("acme_robotics", "E102", "hr")
+
+    for headers in (ghost_hr, spoofed_hr):
+        r_up = client.post(
+            "/policies/upload",
+            headers=headers,
+            files={"file": ("hack.md", b"# Hack\nShould not upload.", "text/markdown")},
+        )
+        assert r_up.status_code == 403
+        assert client.get("/usage", headers=headers).status_code == 403
+        assert client.get("/audit-logs", headers=headers).status_code == 403
+        assert client.delete("/employees/E104", headers=headers).status_code == 403
+
+    # Nothing changed on disk or in DB
+    assert not (tmp_path / "policies" / "acme_robotics" / "hack.md").exists()
+    assert get_employee_profile_db("E104", company_id="acme_robotics", db=db) is not None
+
+
+def test_policy_upload_keeps_old_version_if_reindexing_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = _make_client(tmp_path)
+    hr_headers = _auth("acme_robotics", "E101", "hr")
+
+    r1 = client.post(
+        "/policies/upload",
+        headers=hr_headers,
+        files={
+            "file": (
+                "benefits.md",
+                b"# Benefits\n\n## Gym\nOriginal gym benefit 1000 INR.",
+                "text/markdown",
+            )
+        },
+    )
+    assert r1.status_code == 200
+
+    def _fail_add(self: ChromaRetriever, chunks: list) -> int:
+        raise RuntimeError("Simulated Chroma failure")
+
+    monkeypatch.setattr(ChromaRetriever, "add_chunks", _fail_add)
+
+    with pytest.raises(RuntimeError, match="Simulated Chroma failure"):
+        client.post(
+            "/policies/upload",
+            headers=hr_headers,
+            files={
+                "file": (
+                    "benefits.md",
+                    b"# Benefits\n\n## Gym\nBroken new version 9999 INR.",
+                    "text/markdown",
+                )
+            },
+        )
+
+    # Disk file and vector chunks still hold the original v1 content
+    saved = (tmp_path / "policies" / "acme_robotics" / "benefits.md").read_text(encoding="utf-8")
+    assert "Original gym benefit 1000 INR." in saved
+    assert "9999 INR" not in saved
+
+    ret = ChromaRetriever(
+        persist_dir=tmp_path / "chroma",
+        company_id="acme_robotics",
+        create_if_missing=False,
+    )
+    hits = ret.search("gym benefit", top_k=3)
+    assert any("1000 INR" in h.text for h in hits)
+    assert all("9999 INR" not in h.text for h in hits)
+
+
+def test_operator_delete_company_cli_requires_exact_confirmation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db_path = tmp_path / "test.db"
+    seed_sqlite(db_path)
+    db = DatabaseManager(db_path=db_path, use_sqlite_fallback=True)
+    client = _make_client(tmp_path, db=db)
+
+    acme_hr = _auth("acme_robotics", "E101", "hr")
+    nova_hr = _auth("nova_foods", "E101", "hr")
+    assert (
+        client.post(
+            "/policies/upload",
+            headers=acme_hr,
+            files={"file": ("acme.md", b"# Acme\nAcme 20 days.", "text/markdown")},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            "/policies/upload",
+            headers=nova_hr,
+            files={"file": ("nova.md", b"# Nova\nNova 25 days.", "text/markdown")},
+        ).status_code
+        == 200
+    )
+
+    # Wrong confirmation aborts without deleting anything
+    monkeypatch.setattr("builtins.input", lambda _prompt: "wrong_company")
+    aborted = run_delete_company(
+        "acme_robotics",
+        db=db,
+        policies_dir=tmp_path / "policies",
+        persist_dir=tmp_path / "chroma",
+    )
+    assert aborted is None
+    assert len(list_employees_db(company_id="acme_robotics", db=db)) == 10
+    assert (tmp_path / "policies" / "acme_robotics" / "acme.md").is_file()
+
+    # Exact company_id confirmation deletes acme_robotics only, leaving nova_foods untouched
+    monkeypatch.setattr("builtins.input", lambda _prompt: "acme_robotics")
+    res = run_delete_company(
+        "acme_robotics",
+        db=db,
+        policies_dir=tmp_path / "policies",
+        persist_dir=tmp_path / "chroma",
+    )
+    assert res is not None
+    assert res["companies_deleted"] == 1
+    assert res["vectors_deleted"] is True
+    assert res["policy_files_deleted"] is True
     assert list_employees_db(company_id="acme_robotics", db=db) == []
     assert not (tmp_path / "policies" / "acme_robotics").exists()
 
@@ -319,9 +450,9 @@ def test_delete_employee_and_company_isolates_other_companies(tmp_path: Path) ->
     )
     assert acme_ret.search("Acme 20 days", top_k=3) == []
 
-    # Nova Foods DB, policy files, and vectors are untouched
+    # Nova Foods remains intact
     assert len(list_employees_db(company_id="nova_foods", db=db)) == 4
-    assert (tmp_path / "policies" / "nova_foods" / "nova_leave.md").is_file()
+    assert (tmp_path / "policies" / "nova_foods" / "nova.md").is_file()
     nova_ret = ChromaRetriever(
         persist_dir=tmp_path / "chroma",
         company_id="nova_foods",

@@ -41,7 +41,12 @@ class Settings(BaseSettings):
     database_url: str = Field(
         default="postgresql://helpdesk_user:helpdesk_pass@localhost:5432/helpdesk_db",
         alias="DATABASE_URL",
-        description="PostgreSQL connection URL",
+        description="PostgreSQL connection URL (read-only role in production)",
+    )
+    delete_database_url: str | None = Field(
+        default=None,
+        alias="DELETE_DATABASE_URL",
+        description="Optional separate PostgreSQL connection URL for DELETE operations",
     )
     test_database_url: str | None = Field(
         default=None,

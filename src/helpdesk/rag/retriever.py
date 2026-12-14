@@ -159,6 +159,28 @@ class ChromaRetriever(Retriever):
         chunks.sort(key=lambda c: c.score, reverse=True)
         return chunks
 
+    def get_raw_by_source(self, source: str) -> dict[str, Any]:
+        """Fetch raw ids, documents, and metadatas for a given source filename."""
+        if self.collection is None:
+            return {"ids": [], "documents": [], "metadatas": []}
+        res = self.collection.get(where={"source": source}, include=["documents", "metadatas"])
+        return {
+            "ids": list(res.get("ids") or []),
+            "documents": list(res.get("documents") or []),
+            "metadatas": list(res.get("metadatas") or []),
+        }
+
+    def restore_raw(self, snapshot: dict[str, Any]) -> None:
+        """Restore a previously captured raw snapshot into the collection."""
+        ids = snapshot.get("ids") or []
+        if not ids or self.collection is None:
+            return
+        self.collection.upsert(
+            ids=ids,
+            documents=snapshot.get("documents") or [],
+            metadatas=snapshot.get("metadatas") or [],
+        )
+
     def delete_by_source(self, source: str) -> None:
         """Delete all chunks for a given source filename from the company's collection."""
         if self.collection is None:
