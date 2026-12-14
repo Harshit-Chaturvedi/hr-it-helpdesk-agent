@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from html import escape
 from typing import Any
 
@@ -152,26 +153,37 @@ def _render_portal_html(api_url: str) -> str:
         }});
       }}
 
-      async function activateSession() {{
-        const companyId = companySelect.value;
-        const employeeId = personaSelect.value;
+      async function fetchDemoToken(companyId, employeeId) {{
         const resp = await fetch("/api/demo-token", {{
           method: "POST",
           headers: {{ "Content-Type": "application/json" }},
           body: JSON.stringify({{ company_id: companyId, employee_id: employeeId }})
         }});
         if (!resp.ok) {{
-          statusEl.textContent = "Demo login unavailable (" + resp.status + ").";
+          return null;
+        }}
+        return await resp.json();
+      }}
+
+      async function activateSession() {{
+        const companyId = companySelect.value;
+        const employeeId = personaSelect.value;
+        const data = await fetchDemoToken(companyId, employeeId);
+        if (!data) {{
+          statusEl.textContent = "Demo login unavailable.";
           return;
         }}
-        const data = await resp.json();
         statusEl.textContent = (
           "Active Demo Session: " + data.label +
           " (expires in " + data.expires_in + "s, in-memory only)"
         );
         if (window.HelpdeskWidget) {{
           window.HelpdeskWidget.clearMessages();
-          window.HelpdeskWidget.setSession(data.token, data.label);
+          window.HelpdeskWidget.setSession(
+            data.token,
+            data.label,
+            function () {{ return fetchDemoToken(companyId, employeeId); }}
+          );
           window.HelpdeskWidget.open();
         }}
       }}
@@ -193,13 +205,14 @@ def _render_portal_html(api_url: str) -> str:
 
 def create_portal_app(
     *,
-    api_url: str = "http://localhost:8000",
+    api_url: str | None = None,
     company_secrets: dict[str, str] | None = None,
     jwt_issuer: str | None = None,
     jwt_audience: str | None = None,
     app_env: str | None = None,
 ) -> FastAPI:
     """Create the demo-only employee portal FastAPI app (disabled in production)."""
+    resolved_api_url = api_url or os.getenv("PORTAL_API_URL", "http://localhost:8000")
     resolved_env = (app_env if app_env is not None else settings.app_env).strip().lower()
     if resolved_env == "production":
         raise RuntimeError("Demo portal is disabled when APP_ENV=production.")
@@ -217,7 +230,7 @@ def create_portal_app(
 
     @app.get("/", response_class=HTMLResponse)
     def index() -> HTMLResponse:
-        return HTMLResponse(content=_render_portal_html(api_url))
+        return HTMLResponse(content=_render_portal_html(resolved_api_url))
 
     @app.post("/api/demo-token")
     def issue_demo_token(body: DemoTokenRequest) -> dict[str, Any]:

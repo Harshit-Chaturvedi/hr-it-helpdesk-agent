@@ -165,9 +165,12 @@ def llm_route_query(
             for category in ("employee_data", "policy", "out_of_scope"):
                 if category in raw_text:
                     return category
+            logger.warning("LLM routing returned unexpected label; returning router_error.")
+            return "router_error"
         except Exception as exc:
             check_and_raise_auth_error(exc)
-            logger.warning("LLM routing failed (%s); reverting to rule-based triage.", exc)
+            logger.warning("LLM routing failed (%s); returning router_error.", type(exc).__name__)
+            return "router_error"
 
     # Deterministic rule-based fallback
     lower = query.lower()

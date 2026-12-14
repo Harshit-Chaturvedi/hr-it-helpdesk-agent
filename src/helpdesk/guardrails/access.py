@@ -19,11 +19,13 @@ def _extract_target_ids_from_text(text: str, *, company_id: str) -> set[str]:
     for emp in employees:
         eid = emp.employee_id.upper()
         full_name = emp.name.lower()
-        if re.search(rf"\b{re.escape(full_name)}\b", lowered):
+        if re.search(rf"\b{re.escape(full_name)}(?:'s|’s|s)?\b", lowered):
             found_ids.add(eid)
             continue
         first_name = full_name.split()[0] if full_name else ""
-        if len(first_name) >= 3 and re.search(rf"\b{re.escape(first_name)}\b", lowered):
+        if len(first_name) >= 3 and re.search(
+            rf"\b{re.escape(first_name)}(?:'s|’s|s)?\b", lowered
+        ):
             found_ids.add(eid)
 
     return found_ids

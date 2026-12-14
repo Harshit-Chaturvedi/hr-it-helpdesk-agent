@@ -46,6 +46,22 @@ services:
       postgres:
         condition: service_healthy
 
+  portal:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: helpdesk-portal
+    restart: "no"
+    env_file:
+      - .env
+    environment:
+      PORTAL_API_URL: http://localhost:8000
+    entrypoint: ["uvicorn", "src.helpdesk.portal.app:create_portal_app", "--factory", "--host", "0.0.0.0", "--port", "8001"]
+    ports:
+      - "127.0.0.1:8001:8001"
+    depends_on:
+      - api
+
 volumes:
   pgdata:
   chroma_data:

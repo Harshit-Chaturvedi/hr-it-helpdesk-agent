@@ -8,10 +8,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from db import seed as db_seed
+from db.seed import seed_sqlite
+from src.helpdesk.agent.graph import HelpdeskAgent
 from src.helpdesk.api.app import create_app
 from src.helpdesk.api.auth import mint_jwt_token, verify_jwt_token
 from src.helpdesk.config import settings
-from src.helpdesk.contracts import UserRole
+from src.helpdesk.contracts import SessionContext, UserRole, VerdictStatus
+from src.helpdesk.guardrails.access import AccessControlGuard
 from src.helpdesk.mcp_server.db import DatabaseManager
 from src.helpdesk.portal.app import create_portal_app
 from src.helpdesk.rag.ingest import ingest_company_policies, ingest_policies
@@ -53,6 +56,9 @@ def test_widget_js_is_safe_and_has_no_localstorage(tmp_path: Path) -> None:
     assert "sessionGeneration" in js
     assert "Invalid token response from server." in js
     assert "Received an invalid response from the Helpdesk server." in js
+    assert "activeTokenProvider" in js
+    assert "renderInlineFormatted" in js
+    assert 'document.createElement("strong")' in js
 
 
 def test_cors_rejects_wildcard_and_enforces_per_company_origins(tmp_path: Path) -> None:
@@ -248,3 +254,69 @@ def test_ingest_allow_empty_does_not_crash_when_no_policies(
         ],
     )
     ingest_main()
+
+
+def test_possessive_names_denied_for_employee(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db_path = tmp_path / "possessive.db"
+    seed_sqlite(db_path)
+    monkeypatch.setattr(settings, "sqlite_db_path", db_path)
+    monkeypatch.setattr(settings, "use_sqlite_fallback", True)
+
+    emp_session = SessionContext(
+        company_id="acme_robotics",
+        employee_id="E102",
+        role=UserRole.EMPLOYEE,
+    )
+    for query in (
+        "what is evans leave balance",
+        "what is Evan's leave balance?",
+        "show me dianas profile",
+        "Charlie's open tickets",
+    ):
+        allowed, msg, status = AccessControlGuard.check_access(query, emp_session)
+        assert allowed is False, f"Expected denial for: {query}"
+        assert status == VerdictStatus.BLOCKED_ACCESS
+        assert "Access Denied" in msg
+
+
+def test_router_failure_does_not_fall_through_to_policy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    db_path = tmp_path / "router_fail.db"
+    seed_sqlite(db_path)
+    monkeypatch.setattr(settings, "sqlite_db_path", db_path)
+    monkeypatch.setattr(settings, "use_sqlite_fallback", True)
+
+    class _FailingLLM:
+        def invoke(self, _messages: object) -> object:
+            raise RuntimeError("429 Rate limit reached")
+
+    agent = HelpdeskAgent(llm=_FailingLLM())
+    reply = agent.ask(
+        "Write a haiku about rainy mornings",
+        company_id="acme_robotics",
+        employee_id="E102",
+        role="employee",
+    )
+    assert "try again" in reply.lower()
+    assert "leave_policy" not in reply.lower()
+
+
+def test_ingest_indexes_txt_policies(tmp_path: Path) -> None:
+    policies_dir = tmp_path / "policies" / "acme_robotics"
+    policies_dir.mkdir(parents=True)
+    (policies_dir / "parking_rules.txt").write_text(
+        "# Parking Policy\n\n## Visitor Parking\nRegister visitor cars at Gate B.\n",
+        encoding="utf-8",
+    )
+    chroma_dir = tmp_path / "chroma"
+    count = ingest_policies(tmp_path / "policies", chroma_dir)
+    assert count >= 1
+
+    ret = ChromaRetriever(
+        persist_dir=chroma_dir, company_id="acme_robotics", create_if_missing=False
+    )
+    hits = ret.search("visitor parking Gate B", top_k=2)
+    assert any("Gate B" in h.text for h in hits)

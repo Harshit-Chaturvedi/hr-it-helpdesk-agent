@@ -15,6 +15,7 @@
   // Token is held strictly in JS memory (never persisted to browser web storage).
   let activeToken = null;
   let activePersonaLabel = "Not signed in";
+  let activeTokenProvider = null;
   let sessionGeneration = 0;
 
   const style = document.createElement("style");
@@ -99,17 +100,77 @@
   root.appendChild(launcher);
   document.body.appendChild(root);
 
+  function renderInlineFormatted(parent, line) {
+    const tokenRe = /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g;
+    let lastIdx = 0;
+    let match;
+    while ((match = tokenRe.exec(line)) !== null) {
+      if (match.index > lastIdx) {
+        parent.appendChild(document.createTextNode(line.slice(lastIdx, match.index)));
+      }
+      const raw = match[0];
+      let el;
+      if (raw.startsWith("**") && raw.endsWith("**")) {
+        el = document.createElement("strong");
+        el.textContent = raw.slice(2, -2);
+      } else if (raw.startsWith("*") && raw.endsWith("*")) {
+        el = document.createElement("em");
+        el.textContent = raw.slice(1, -1);
+      } else {
+        el = document.createElement("code");
+        el.textContent = raw.slice(1, -1);
+      }
+      parent.appendChild(el);
+      lastIdx = match.index + raw.length;
+    }
+    if (lastIdx < line.length) {
+      parent.appendChild(document.createTextNode(line.slice(lastIdx)));
+    }
+  }
+
   function appendMessage(text, kind) {
     const bubble = document.createElement("div");
     bubble.className = "hd-msg " + (kind === "user" ? "hd-msg-user" : kind === "error" ? "hd-msg-err" : "hd-msg-bot");
-    // Always use textContent so HTML/script tags in policy docs or replies never execute.
-    bubble.textContent = String(text || "");
+    const rawText = String(text || "");
+    if (kind === "bot") {
+      // Render simple markdown formatting using DOM nodes + textContent only (no raw HTML).
+      const lines = rawText.split("\n");
+      lines.forEach(function (line, idx) {
+        if (idx > 0) {
+          bubble.appendChild(document.createElement("br"));
+        }
+        const normalized = line.replace(/^\s*[-*]\s+/, "• ");
+        renderInlineFormatted(bubble, normalized);
+      });
+    } else {
+      bubble.textContent = rawText;
+    }
     messagesEl.appendChild(bubble);
     messagesEl.scrollTop = messagesEl.scrollHeight;
     return bubble;
   }
 
   async function refreshToken(expectedGen) {
+    if (activeTokenProvider) {
+      let data;
+      try {
+        data = await activeTokenProvider();
+      } catch (_err) {
+        return { ok: false, error: "Unable to renew your session token. Please try again." };
+      }
+      if (expectedGen !== undefined && expectedGen !== sessionGeneration) {
+        return { ok: false, stale: true };
+      }
+      if (data && data.token) {
+        activeToken = data.token;
+        if (data.label) {
+          activePersonaLabel = data.label;
+          headerSub.textContent = activePersonaLabel;
+        }
+        return { ok: true, token: activeToken };
+      }
+      return { ok: false, error: "Token renewal failed. Please refresh your session." };
+    }
     if (!tokenUrl) {
       return { ok: false, error: "Your session is not authenticated. Please sign in." };
     }
@@ -181,7 +242,7 @@
     }
 
     if (resp.status === 401) {
-      if (!retried && tokenUrl) {
+      if (!retried && (activeTokenProvider || tokenUrl)) {
         activeToken = null;
         const tokRes = await refreshToken(myGen);
         if (tokRes.stale || myGen !== sessionGeneration) {
@@ -269,10 +330,13 @@
   });
 
   window.HelpdeskWidget = {
-    setSession: function (token, label) {
+    setSession: function (token, label, tokenProvider) {
       sessionGeneration += 1;
       activeToken = token || null;
       activePersonaLabel = label || "Authenticated";
+      if (typeof tokenProvider === "function") {
+        activeTokenProvider = tokenProvider;
+      }
       headerSub.textContent = activePersonaLabel;
     },
     clearMessages: function () {

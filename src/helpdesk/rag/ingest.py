@@ -42,14 +42,14 @@ def ingest_company_policies(
         print(f"Error: policies directory does not exist: {dir_path}", file=sys.stderr)
         return 0
 
-    md_files = sorted(dir_path.glob("*.md"))
-    if not md_files:
-        print(f"Warning: No markdown files found in {dir_path}")
+    policy_files = sorted([*dir_path.glob("*.md"), *dir_path.glob("*.txt")])
+    if not policy_files:
+        print(f"Warning: No policy files (.md/.txt) found in {dir_path}")
         return 0
 
-    print(f"[{clean_cid}] Found {len(md_files)} policy documents in {dir_path}:")
+    print(f"[{clean_cid}] Found {len(policy_files)} policy documents in {dir_path}:")
     all_chunks = []
-    for f in md_files:
+    for f in policy_files:
         chunks = chunk_markdown_file(f)
         for c in chunks:
             c.metadata["company_id"] = clean_cid

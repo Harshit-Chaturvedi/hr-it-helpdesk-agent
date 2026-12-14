@@ -83,6 +83,7 @@ class HelpdeskAgent:
         workflow.add_node("rag_policy", self._rag_policy_node)
         workflow.add_node("mcp_tools", self._mcp_tools_node)
         workflow.add_node("refusal", self._refusal_node)
+        workflow.add_node("router_error", self._router_error_node)
         workflow.add_node("output_guard", self._output_guard_node)
 
         # Edges
@@ -104,12 +105,14 @@ class HelpdeskAgent:
                 "policy": "rag_policy",
                 "employee_data": "mcp_tools",
                 "out_of_scope": "refusal",
+                "router_error": "router_error",
             },
         )
 
         workflow.add_edge("rag_policy", "output_guard")
         workflow.add_edge("mcp_tools", "output_guard")
         workflow.add_edge("refusal", "output_guard")
+        workflow.add_edge("router_error", "output_guard")
         workflow.add_edge("output_guard", END)
 
         return workflow
@@ -152,9 +155,17 @@ class HelpdeskAgent:
 
     def _route_after_router(self, state: AgentState) -> str:
         route = state.get("route", "policy")
-        if route in ("policy", "employee_data"):
+        if route in ("policy", "employee_data", "router_error"):
             return route
         return "out_of_scope"
+
+    def _router_error_node(self, state: AgentState) -> dict[str, Any]:
+        return {
+            "final_response": (
+                "I'm temporarily unable to process your request because the routing service "
+                "is busy or unavailable. Please try again in a moment."
+            )
+        }
 
     def _rag_policy_node(self, state: AgentState) -> dict[str, Any]:
         user_query = self._extract_user_query(state)
@@ -185,7 +196,9 @@ class HelpdeskAgent:
 
         # Full-name match takes precedence
         full_matches = [
-            emp for emp in employees if re.search(rf"\b{re.escape(emp.name.lower())}\b", lowered)
+            emp
+            for emp in employees
+            if re.search(rf"\b{re.escape(emp.name.lower())}(?:'s|’s|s)?\b", lowered)
         ]
         if len(full_matches) == 1:
             return full_matches[0].employee_id.upper(), None
@@ -200,7 +213,7 @@ class HelpdeskAgent:
         first_matches: list[tuple[str, Any]] = []
         for emp in employees:
             first = emp.name.split()[0].lower() if emp.name else ""
-            if len(first) >= 3 and re.search(rf"\b{re.escape(first)}\b", lowered):
+            if len(first) >= 3 and re.search(rf"\b{re.escape(first)}(?:'s|’s|s)?\b", lowered):
                 first_matches.append((first, emp))
 
         if len(first_matches) == 1:
