@@ -29,12 +29,20 @@ class _DummyAgent:
         return f"[{company_id}:{employee_id}:{role}] ok"
 
 
-def _make_client(tmp_path: Path) -> TestClient:
+def _make_client(
+    tmp_path: Path,
+    *,
+    rate_limit_per_user: int = 30,
+    rate_limit_per_company: int = 200,
+) -> TestClient:
     app = create_app(
         agent=_DummyAgent(),  # type: ignore[arg-type]
         company_secrets=SECRETS,
         policies_dir=tmp_path / "policies",
         chroma_persist_dir=tmp_path / "chroma",
+        audit_log_path=tmp_path / "logs" / "audit.jsonl",
+        rate_limit_per_user=rate_limit_per_user,
+        rate_limit_per_company=rate_limit_per_company,
     )
     return TestClient(app)
 
@@ -151,3 +159,91 @@ def test_policy_upload_validates_type_size_and_filename(tmp_path: Path) -> None:
         files={"file": ("empty.md", b"   \n", "text/markdown")},
     )
     assert r_empty.status_code == 400
+
+
+def test_rate_limits_per_user_and_per_company(tmp_path: Path) -> None:
+    client = _make_client(tmp_path, rate_limit_per_user=2, rate_limit_per_company=3)
+
+    # E102 at acme_robotics hits user limit on 3rd request
+    for _ in range(2):
+        r = client.post(
+            "/chat",
+            headers=_auth("acme_robotics", "E102", "employee"),
+            json={"query": "hello"},
+        )
+        assert r.status_code == 200
+    r3 = client.post(
+        "/chat",
+        headers=_auth("acme_robotics", "E102", "employee"),
+        json={"query": "hello"},
+    )
+    assert r3.status_code == 429
+    assert "Retry-After" in r3.headers
+
+    # Different user E104 at acme_robotics still has quota
+    # (3rd company hit succeeds, 4th hits company limit)
+    r_e104_1 = client.post(
+        "/chat",
+        headers=_auth("acme_robotics", "E104", "employee"),
+        json={"query": "hello"},
+    )
+    assert r_e104_1.status_code == 200
+    r_e104_2 = client.post(
+        "/chat",
+        headers=_auth("acme_robotics", "E104", "employee"),
+        json={"query": "hello"},
+    )
+    assert r_e104_2.status_code == 429
+
+    # Different company nova_foods is completely unaffected
+    r_nova = client.post(
+        "/chat",
+        headers=_auth("nova_foods", "E102", "employee"),
+        json={"query": "hello"},
+    )
+    assert r_nova.status_code == 200
+
+
+def test_usage_tracking_and_privacy_safe_audit_log(tmp_path: Path) -> None:
+    client = _make_client(tmp_path)
+    secret_query = "What is my leave balance for alice.walker@example.com?"
+    acme_emp_headers = _auth("acme_robotics", "E102", "employee")
+    acme_hr_headers = _auth("acme_robotics", "E101", "hr")
+    nova_hr_headers = _auth("nova_foods", "E101", "hr")
+
+    assert (
+        client.post("/chat", headers=acme_emp_headers, json={"query": secret_query}).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            "/chat", headers=nova_hr_headers, json={"query": "nova secret query"}
+        ).status_code
+        == 200
+    )
+
+    # Employee cannot read /usage or /audit-logs
+    assert client.get("/usage", headers=acme_emp_headers).status_code == 403
+    assert client.get("/audit-logs", headers=acme_emp_headers).status_code == 403
+
+    # HR at acme_robotics sees only acme_robotics usage & audit events
+    usage = client.get("/usage", headers=acme_hr_headers)
+    assert usage.status_code == 200
+    u_data = usage.json()
+    assert u_data["company_id"] == "acme_robotics"
+    assert u_data["totals"]["chat"] == 1
+    assert "E102" in u_data["users"]
+
+    audit = client.get("/audit-logs", headers=acme_hr_headers)
+    assert audit.status_code == 200
+    events = audit.json()["events"]
+    assert all(e["company_id"] == "acme_robotics" for e in events)
+    assert any(e["action"] == "chat" and e["employee_id"] == "E102" for e in events)
+
+    # Audit log file must never contain query text, emails, or JWT tokens
+    raw_log = (tmp_path / "logs" / "audit.jsonl").read_text(encoding="utf-8")
+    assert secret_query not in raw_log
+    assert "alice.walker@example.com" not in raw_log
+    assert "nova secret query" not in raw_log
+    assert "Bearer" not in raw_log
+    assert "eyJ" not in raw_log

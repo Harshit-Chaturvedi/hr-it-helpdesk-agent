@@ -79,6 +79,12 @@ class Settings(BaseSettings):
     # Logging
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
     app_env: str = Field(default="development", alias="APP_ENV")
+    audit_log_path: Path = Field(default=Path("logs/audit.jsonl"), alias="AUDIT_LOG_PATH")
+
+    # Rate Limiting
+    rate_limit_per_user: int = Field(default=30, alias="RATE_LIMIT_PER_USER")
+    rate_limit_per_company: int = Field(default=200, alias="RATE_LIMIT_PER_COMPANY")
+    rate_limit_window_seconds: int = Field(default=60, alias="RATE_LIMIT_WINDOW_SECONDS")
 
     # FastAPI JWT Authentication
     jwt_secret: str | None = Field(default=None, alias="JWT_SECRET")

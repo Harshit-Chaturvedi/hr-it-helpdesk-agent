@@ -12,6 +12,12 @@ from pydantic import BaseModel, ConfigDict, Field
 from src.helpdesk.agent.graph import HelpdeskAgent
 from src.helpdesk.agent.logging import logger
 from src.helpdesk.api.auth import verify_jwt_token
+from src.helpdesk.api.governance import (
+    AuditLogger,
+    RateLimitExceededError,
+    SlidingWindowRateLimiter,
+    UsageTracker,
+)
 from src.helpdesk.config import settings
 from src.helpdesk.contracts import SessionContext, UserRole
 from src.helpdesk.mcp_server.db import validate_company_id
@@ -83,6 +89,10 @@ def create_app(
     jwt_audience: str | None = None,
     policies_dir: Path | str | None = None,
     chroma_persist_dir: Path | str | None = None,
+    audit_log_path: Path | str | None = None,
+    rate_limit_per_user: int | None = None,
+    rate_limit_per_company: int | None = None,
+    rate_limit_window_seconds: int | None = None,
 ) -> FastAPI:
     """Create and configure the multi-company FastAPI application."""
     resolved_secrets = _validate_company_secrets(
@@ -91,6 +101,13 @@ def create_app(
     resolved_issuer = jwt_issuer or settings.jwt_issuer
     resolved_audience = jwt_audience or settings.jwt_audience
     helpdesk_agent = agent or HelpdeskAgent()
+    rate_limiter = SlidingWindowRateLimiter(
+        user_limit=rate_limit_per_user or settings.rate_limit_per_user,
+        company_limit=rate_limit_per_company or settings.rate_limit_per_company,
+        window_seconds=rate_limit_window_seconds or settings.rate_limit_window_seconds,
+    )
+    usage_tracker = UsageTracker()
+    audit_logger = AuditLogger(audit_log_path or settings.audit_log_path)
 
     app = FastAPI(
         title="HR & IT Helpdesk AI Agent API",
@@ -114,6 +131,31 @@ def create_app(
             audience=resolved_audience,
         )
 
+    def _enforce_rate_limit(session: SessionContext, action: str) -> None:
+        try:
+            rate_limiter.check_and_record(
+                company_id=session.company_id,
+                employee_id=session.employee_id,
+            )
+        except RateLimitExceededError as exc:
+            usage_tracker.record(
+                company_id=session.company_id,
+                employee_id=session.employee_id,
+                action="rate_limited",
+            )
+            audit_logger.log_event(
+                company_id=session.company_id,
+                employee_id=session.employee_id,
+                role=session.role.value,
+                action=action,
+                outcome="rate_limited",
+            )
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail=str(exc),
+                headers={"Retry-After": str(exc.retry_after_seconds)},
+            ) from exc
+
     @app.get("/health")
     def health() -> dict[str, Any]:
         return {"status": "ok"}
@@ -123,6 +165,7 @@ def create_app(
         body: ChatRequest,
         session: SessionContext = Depends(get_current_session),
     ) -> ChatResponse:
+        _enforce_rate_limit(session, "chat")
         # Each request receives its own isolated SessionContext from the verified JWT.
         try:
             reply = await run_in_threadpool(
@@ -139,11 +182,35 @@ def create_app(
                 session.company_id,
                 type(exc).__name__,
             )
+            usage_tracker.record(
+                company_id=session.company_id,
+                employee_id=session.employee_id,
+                action="chat_error",
+            )
+            audit_logger.log_event(
+                company_id=session.company_id,
+                employee_id=session.employee_id,
+                role=session.role.value,
+                action="chat",
+                outcome="error",
+            )
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Service temporarily unavailable. Please try again later.",
             ) from exc
 
+        usage_tracker.record(
+            company_id=session.company_id,
+            employee_id=session.employee_id,
+            action="chat",
+        )
+        audit_logger.log_event(
+            company_id=session.company_id,
+            employee_id=session.employee_id,
+            role=session.role.value,
+            action="chat",
+            outcome="success",
+        )
         return ChatResponse(
             response=reply,
             company_id=session.company_id,
@@ -157,11 +224,19 @@ def create_app(
         session: SessionContext = Depends(get_current_session),
     ) -> dict[str, Any]:
         if session.role != UserRole.HR:
+            audit_logger.log_event(
+                company_id=session.company_id,
+                employee_id=session.employee_id,
+                role=session.role.value,
+                action="policy_upload",
+                outcome="denied",
+            )
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Only HR users may upload company policy documents.",
             )
 
+        _enforce_rate_limit(session, "policy_upload")
         raw = await file.read(MAX_POLICY_FILE_BYTES + 1)
         try:
             result = await run_in_threadpool(
@@ -173,8 +248,57 @@ def create_app(
                 persist_dir=chroma_persist_dir,
             )
         except PolicyUploadError as exc:
+            audit_logger.log_event(
+                company_id=session.company_id,
+                employee_id=session.employee_id,
+                role=session.role.value,
+                action="policy_upload",
+                outcome="rejected",
+            )
             raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
+        usage_tracker.record(
+            company_id=session.company_id,
+            employee_id=session.employee_id,
+            action="policy_upload",
+        )
+        audit_logger.log_event(
+            company_id=session.company_id,
+            employee_id=session.employee_id,
+            role=session.role.value,
+            action="policy_upload",
+            outcome="success",
+        )
         return result
+
+    @app.get("/usage")
+    def get_usage(session: SessionContext = Depends(get_current_session)) -> dict[str, Any]:
+        if session.role != UserRole.HR:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only HR users may view company usage metrics.",
+            )
+        audit_logger.log_event(
+            company_id=session.company_id,
+            employee_id=session.employee_id,
+            role=session.role.value,
+            action="usage_read",
+            outcome="success",
+        )
+        return usage_tracker.get_company_usage(session.company_id)
+
+    @app.get("/audit-logs")
+    def get_audit_logs(
+        limit: int = 100,
+        session: SessionContext = Depends(get_current_session),
+    ) -> dict[str, Any]:
+        if session.role != UserRole.HR:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only HR users may view company audit logs.",
+            )
+        bounded_limit = max(1, min(limit, 500))
+        events = audit_logger.read_company_events(session.company_id, limit=bounded_limit)
+        return {"company_id": session.company_id, "events": events}
 
     return app
