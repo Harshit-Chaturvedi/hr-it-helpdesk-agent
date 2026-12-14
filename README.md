@@ -158,6 +158,25 @@ python cli.py --user E102 --role employee
 **Run the tests:** `pytest -m "not live" -v` (fast offline suite) · `pytest -v` (includes live LLM tests)  
 **Run the evaluation:** `python -m tests.run_eval --runs 1`
 
+### HTTP API Server (FastAPI + JWT)
+
+Set `JWT_SECRET` in `.env` (minimum 32 bytes), start the API server, mint a development token, and call `POST /chat`:
+
+```powershell
+# 1. Start the FastAPI server
+uvicorn src.helpdesk.api.app:create_app --factory --host 127.0.0.1 --port 8000
+
+# 2. Mint a dev JWT token (development only)
+$TOKEN = python -m scripts.mint_dev_token --user E102 --role employee
+
+# 3. Health check and authenticated chat request
+Invoke-RestMethod http://127.0.0.1:8000/health
+Invoke-RestMethod -Method Post http://127.0.0.1:8000/chat `
+  -Headers @{ Authorization = "Bearer $TOKEN" } `
+  -ContentType "application/json" `
+  -Body '{"query": "How many leave days do I have left?"}'
+```
+
 ---
 
 ## 💬 Try It

@@ -31,6 +31,9 @@ def main() -> None:
         "--ttl", type=int, default=3600, help="Token TTL in seconds (default: 3600)"
     )
     args = parser.parse_args()
+    if args.ttl <= 0 or args.ttl > 3600:
+        print("Error: --ttl must be between 1 and 3600 seconds.", file=sys.stderr)
+        sys.exit(1)
 
     token = mint_jwt_token(
         employee_id=args.user,

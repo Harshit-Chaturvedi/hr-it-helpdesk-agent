@@ -12,6 +12,7 @@ from src.helpdesk.contracts import SessionContext, UserRole
 from src.helpdesk.mcp_server.db import validate_employee_id
 
 JWT_ALGORITHM = "HS256"
+MAX_TOKEN_LIFETIME_SECONDS = 3600
 
 
 def verify_jwt_token(
@@ -24,7 +25,8 @@ def verify_jwt_token(
     """Verify a signed, expiring HS256 JWT and return an authenticated SessionContext.
 
     Rejects unsigned tokens (alg=none), wrong algorithms, expired tokens,
-    tampered signatures, wrong issuer/audience, and invalid employee_id/role claims.
+    missing iat, lifetimes exceeding 1 hour (3600s), tampered signatures,
+    wrong issuer/audience, and invalid employee_id/role claims.
     """
     if not token or not token.strip():
         raise HTTPException(
@@ -41,7 +43,7 @@ def verify_jwt_token(
             issuer=issuer,
             audience=audience,
             options={
-                "require": ["exp", "sub", "role", "iss", "aud"],
+                "require": ["exp", "iat", "sub", "role", "iss", "aud"],
                 "verify_exp": True,
                 "verify_iss": True,
                 "verify_aud": True,
@@ -59,6 +61,23 @@ def verify_jwt_token(
             detail=f"Invalid authentication token: {exc}",
             headers={"WWW-Authenticate": "Bearer"},
         ) from exc
+
+    try:
+        exp_val = float(payload["exp"])
+        iat_val = float(payload["iat"])
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid token timestamp claims.",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from exc
+
+    if exp_val <= iat_val or (exp_val - iat_val) > MAX_TOKEN_LIFETIME_SECONDS:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token lifetime exceeds maximum allowed duration (3600s).",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
 
     sub = str(payload.get("sub", "")).strip()
     role_raw = str(payload.get("role", "")).strip().lower()

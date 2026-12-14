@@ -9,9 +9,12 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.helpdesk.agent.graph import HelpdeskAgent
+from src.helpdesk.agent.logging import logger
 from src.helpdesk.api.auth import verify_jwt_token
 from src.helpdesk.config import settings
 from src.helpdesk.contracts import SessionContext
+
+MIN_JWT_SECRET_BYTES = 32
 
 
 class ChatRequest(BaseModel):
@@ -34,7 +37,12 @@ def _validate_jwt_secret(secret: str | None) -> str:
         raise RuntimeError(
             "JWT_SECRET must be configured in environment/.env before starting the Helpdesk API."
         )
-    return secret.strip()
+    cleaned = secret.strip()
+    if len(cleaned.encode("utf-8")) < MIN_JWT_SECRET_BYTES:
+        raise RuntimeError(
+            f"JWT_SECRET must be at least {MIN_JWT_SECRET_BYTES} bytes long."
+        )
+    return cleaned
 
 
 def create_app(
@@ -79,11 +87,7 @@ def create_app(
 
     @app.get("/health")
     def health() -> dict[str, Any]:
-        return {
-            "status": "ok",
-            "llm_provider": settings.llm_provider,
-            "llm_model": settings.llm_model,
-        }
+        return {"status": "ok"}
 
     @app.post("/chat", response_model=ChatResponse)
     async def chat(
@@ -91,12 +95,20 @@ def create_app(
         session: SessionContext = Depends(get_current_session),
     ) -> ChatResponse:
         # Each request receives its own isolated SessionContext from the verified JWT.
-        reply = await run_in_threadpool(
-            helpdesk_agent.ask,
-            body.query,
-            employee_id=session.employee_id,
-            role=session.role,
-        )
+        try:
+            reply = await run_in_threadpool(
+                helpdesk_agent.ask,
+                body.query,
+                employee_id=session.employee_id,
+                role=session.role,
+            )
+        except Exception as exc:
+            logger.error("Chat execution failed (%s): %s", type(exc).__name__, exc)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Service temporarily unavailable. Please try again later.",
+            ) from exc
+
         return ChatResponse(
             response=reply,
             employee_id=session.employee_id,

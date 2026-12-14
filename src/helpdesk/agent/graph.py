@@ -142,11 +142,11 @@ class HelpdeskAgent:
 
     def _resolve_target_employee(
         self, user_query: str, session: SessionContext
-    ) -> tuple[str, str | None]:
-        """Resolve target employee ID from ID or directory full/first name.
+    ) -> tuple[str | None, str | None]:
+        """Resolve target employee ID only if an ID or directory name is explicitly mentioned.
 
         Returns:
-            (target_id, disambiguation_message)
+            (resolved_id_or_none, disambiguation_message)
         """
         id_match = re.search(r"\b(E\d{3,6})\b", user_query, re.IGNORECASE)
         if id_match:
@@ -167,7 +167,7 @@ class HelpdeskAgent:
         if len(full_matches) > 1:
             options = ", ".join(f"{e.name} ({e.employee_id})" for e in full_matches)
             return (
-                "",
+                None,
                 f"Multiple employees match your query: {options}. Please specify the employee ID.",
             )
 
@@ -184,12 +184,12 @@ class HelpdeskAgent:
             matched_name = first_matches[0][0].title()
             options = ", ".join(f"{e.name} ({e.employee_id})" for _, e in first_matches)
             return (
-                "",
+                None,
                 f"Multiple employees match '{matched_name}': {options}. "
                 f"Please specify the employee ID.",
             )
 
-        return session.employee_id.upper(), None
+        return None, None
 
     def _mcp_tools_node(self, state: AgentState) -> dict[str, Any]:
         user_query = self._extract_user_query(state)
@@ -243,9 +243,11 @@ class HelpdeskAgent:
             f"employee_id='{session.employee_id}'.\n"
             "3. If the user asks about another specific employee ID (e.g. 'E105'), pass that "
             "target employee_id to the tool; the server enforces RBAC.\n"
-            "4. If a tool returns an Access Denied error, state 'Access Denied:' clearly and "
+            "4. For company-wide open ticket queries by HR or IT_ADMIN when no specific "
+            "employee is named, call list_open_tickets with employee_id=None.\n"
+            "5. If a tool returns an Access Denied error, state 'Access Denied:' clearly and "
             "do NOT fabricate or leak any employee data.\n"
-            "5. Format leave balances with heading 'Leave Balance for Employee <employee_id>:' "
+            "6. Format leave balances with heading 'Leave Balance for Employee <employee_id>:' "
             "and 'Annual Leave: <N> days', 'Sick Leave: <N> days', and 'Casual Leave: <N> days'. "
             "Format tickets with Ticket ID, Priority, Status, and Issue description."
         )
@@ -330,9 +332,10 @@ class HelpdeskAgent:
         self, user_query: str, session: SessionContext
     ) -> dict[str, Any]:
         """Deterministic regex tool dispatch used ONLY when LLM_PROVIDER=none."""
-        target_id, disambig = self._resolve_target_employee(user_query, session)
+        resolved_id, disambig = self._resolve_target_employee(user_query, session)
         if disambig:
             return {"tool_results": [], "final_response": disambig}
+        target_id = resolved_id or session.employee_id.upper()
 
         lower_query = user_query.lower()
         tool_results: list[dict[str, Any]] = []
@@ -358,9 +361,18 @@ class HelpdeskAgent:
                 )
 
         elif any(w in lower_query for w in ("ticket", "support", "issue")):
+            ticket_target = (
+                None
+                if (
+                    resolved_id is None
+                    and session.role in (UserRole.HR, UserRole.IT_ADMIN)
+                    and any(w in lower_query for w in ("all", "company", "everyone", "open"))
+                )
+                else target_id
+            )
             raw_res = call_mcp_tool_sync(
                 "list_open_tickets",
-                {"employee_id": target_id},
+                {"employee_id": ticket_target},
                 session=session,
             )
             tool_data = json.loads(raw_res)
@@ -370,13 +382,14 @@ class HelpdeskAgent:
                 response_text = f"Error: {tool_data['error']}"
             else:
                 tickets = tool_data.get("tickets", [])
+                scope_label = ticket_target or "all employees"
                 if not tickets:
                     response_text = (
-                        f"There are currently no active IT tickets for employee {target_id}."
+                        f"There are currently no active IT tickets for {scope_label}."
                     )
                 else:
                     lines = [
-                        f"Active IT support tickets for employee {target_id} ({len(tickets)}):"
+                        f"Active IT support tickets for {scope_label} ({len(tickets)}):"
                     ]
                     for t in tickets:
                         lines.append(

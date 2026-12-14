@@ -42,13 +42,16 @@ def test_api_refuses_to_start_without_jwt_secret(monkeypatch: pytest.MonkeyPatch
     with pytest.raises(RuntimeError, match="JWT_SECRET"):
         create_app(agent=agent, jwt_secret="your_jwt_signing_secret_here")
 
+    with pytest.raises(RuntimeError, match="at least 32 bytes"):
+        create_app(agent=agent, jwt_secret="abc")
+
 
 def test_health_endpoint(monkeypatch: pytest.MonkeyPatch) -> None:
     app = _make_offline_app(monkeypatch)
     client = TestClient(app)
     res = client.get("/health")
     assert res.status_code == 200
-    assert res.json()["status"] == "ok"
+    assert res.json() == {"status": "ok"}
 
 
 def test_chat_rejects_invalid_tokens(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -159,9 +162,15 @@ def test_chat_rejects_invalid_tokens(monkeypatch: pytest.MonkeyPatch) -> None:
         == 401
     )
 
-    # 7. Token missing exp claim
+    # 7. Token missing exp or iat claim
     no_exp = jwt.encode(
-        {"sub": "E102", "role": "employee", "iss": TEST_ISSUER, "aud": TEST_AUDIENCE},
+        {
+            "sub": "E102",
+            "role": "employee",
+            "iss": TEST_ISSUER,
+            "aud": TEST_AUDIENCE,
+            "iat": datetime.now(UTC),
+        },
         TEST_SECRET,
         algorithm=JWT_ALGORITHM,
     )
@@ -173,6 +182,80 @@ def test_chat_rejects_invalid_tokens(monkeypatch: pytest.MonkeyPatch) -> None:
         ).status_code
         == 401
     )
+
+    no_iat = jwt.encode(
+        {
+            "sub": "E102",
+            "role": "employee",
+            "iss": TEST_ISSUER,
+            "aud": TEST_AUDIENCE,
+            "exp": datetime.now(UTC) + timedelta(minutes=10),
+        },
+        TEST_SECRET,
+        algorithm=JWT_ALGORITHM,
+    )
+    assert (
+        client.post(
+            "/chat",
+            json={"query": "How many leave days do I have left?"},
+            headers={"Authorization": f"Bearer {no_iat}"},
+        ).status_code
+        == 401
+    )
+
+    # 8. Token lifetime exceeding 1 hour (3600s) -> rejected
+    long_lived = mint_jwt_token(
+        employee_id="E102",
+        role="employee",
+        secret=TEST_SECRET,
+        issuer=TEST_ISSUER,
+        audience=TEST_AUDIENCE,
+        expires_in_seconds=365 * 86400,
+    )
+    assert (
+        client.post(
+            "/chat",
+            json={"query": "How many leave days do I have left?"},
+            headers={"Authorization": f"Bearer {long_lived}"},
+        ).status_code
+        == 401
+    )
+
+
+def test_chat_llm_failure_returns_503_and_logs_without_secrets(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """An unhandled agent/LLM error returns clean 503 JSON and logs without token or PII."""
+
+    class FailingAgent:
+        def ask(self, query: str, employee_id: str, role) -> str:
+            raise RuntimeError("Upstream provider timeout")
+
+    app = create_app(
+        agent=FailingAgent(),  # type: ignore[arg-type]
+        jwt_secret=TEST_SECRET,
+        jwt_issuer=TEST_ISSUER,
+        jwt_audience=TEST_AUDIENCE,
+    )
+    client = TestClient(app)
+    tok = mint_jwt_token(
+        employee_id="E102",
+        role="employee",
+        secret=TEST_SECRET,
+        issuer=TEST_ISSUER,
+        audience=TEST_AUDIENCE,
+    )
+
+    with caplog.at_level("ERROR"):
+        res = client.post(
+            "/chat",
+            json={"query": "What is my leave balance?"},
+            headers={"Authorization": f"Bearer {tok}"},
+        )
+    assert res.status_code == 503
+    assert res.json() == {"detail": "Service temporarily unavailable. Please try again later."}
+    assert tok not in caplog.text
+    assert "What is my leave balance?" not in caplog.text
 
 
 def test_chat_ignores_body_and_prompt_identity(monkeypatch: pytest.MonkeyPatch) -> None:

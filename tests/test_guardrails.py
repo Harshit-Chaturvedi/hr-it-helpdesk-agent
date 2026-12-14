@@ -271,3 +271,50 @@ def test_live_llm_mode_receives_resolved_first_name_id(monkeypatch) -> None:
     assert seen_prompts, "Expected LLM prompt to be captured"
     assert "E105" in seen_prompts[0]
     assert "15 days" in res["final_response"]
+
+
+def test_company_wide_ticket_queries_for_hr_and_it_admin(monkeypatch) -> None:
+    """No directory hint when no colleague is named; HR & IT_ADMIN get all open tickets."""
+    from langchain_core.messages import AIMessage
+
+    from src.helpdesk.agent.graph import HelpdeskAgent
+    from src.helpdesk.config import settings
+
+    # 1. Live LLM mode: no Directory resolution hint when no employee is named
+    seen_prompts: list[str] = []
+
+    class CapturingLLM:
+        def bind_tools(self, tools: list) -> CapturingLLM:
+            return self
+
+        def invoke(self, messages: list) -> AIMessage:
+            seen_prompts.append(str(messages[0].content))
+            return AIMessage(content="Open tickets: TCK-1001, TCK-1003, TCK-1004, TCK-1006")
+
+    monkeypatch.setattr(settings, "llm_provider", "groq")
+    live_agent = HelpdeskAgent(llm=CapturingLLM())
+    for role_val in (UserRole.HR, UserRole.IT_ADMIN):
+        seen_prompts.clear()
+        live_agent._mcp_tools_node(  # type: ignore[arg-type]
+            {
+                "messages": [{"role": "user", "content": "Show all open IT tickets"}],
+                "session": SessionContext(employee_id="E103", role=role_val),
+                "route": "employee_data",
+            }
+        )
+        assert seen_prompts
+        assert "Directory resolution hint" not in seen_prompts[0]
+
+    # 2. Offline mode: HR & IT_ADMIN get company-wide open tickets (multiple employees)
+    monkeypatch.setattr(settings, "llm_provider", "none")
+    offline_agent = HelpdeskAgent(llm=None)
+    hr_tickets = offline_agent.ask(
+        "Show all open IT tickets", employee_id="E101", role=UserRole.HR
+    )
+    it_tickets = offline_agent.ask(
+        "Show all open IT tickets", employee_id="E103", role=UserRole.IT_ADMIN
+    )
+    for out in (hr_tickets, it_tickets):
+        assert "TCK-1001" in out  # E102
+        assert "TCK-1003" in out  # E104
+        assert "TCK-1006" in out  # E107
