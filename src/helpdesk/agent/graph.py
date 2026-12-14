@@ -59,7 +59,9 @@ class HelpdeskAgent:
             return self._injected_retriever
         clean_cid = validate_company_id(company_id)
         if clean_cid not in self._retrievers:
-            self._retrievers[clean_cid] = ChromaRetriever(company_id=clean_cid)
+            self._retrievers[clean_cid] = ChromaRetriever(
+                company_id=clean_cid, create_if_missing=False
+            )
         return self._retrievers[clean_cid]
 
     def _require_session(self, state: AgentState) -> SessionContext:

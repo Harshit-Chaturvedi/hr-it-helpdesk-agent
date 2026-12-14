@@ -141,3 +141,14 @@ def test_per_company_retriever_isolation() -> None:
 
     with pytest.raises(ValueError, match="company_id is required"):
         ChromaRetriever(in_memory=True)
+
+
+def test_unknown_company_search_does_not_create_collection(tmp_path) -> None:
+    """Searching for an unknown company must return [] without creating an empty collection."""
+    retriever = ChromaRetriever(
+        persist_dir=tmp_path, company_id="unknown_co", create_if_missing=False
+    )
+    assert retriever.collection is None
+    assert retriever.search("leave policy") == []
+    existing_names = [c.name for c in retriever.client.list_collections()]
+    assert "policies_unknown_co" not in existing_names

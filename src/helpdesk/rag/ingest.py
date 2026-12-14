@@ -74,14 +74,12 @@ def ingest_policies(
     base_dir = Path(policies_dir or settings.policies_dir)
 
     if company_id is not None:
-        return ingest_company_policies(company_id, base_dir, persist_dir=persist_dir)
+        clean_cid = validate_company_id(company_id)
+        target_dir = base_dir / clean_cid if (base_dir / clean_cid).is_dir() else base_dir
+        return ingest_company_policies(clean_cid, target_dir, persist_dir=persist_dir)
 
     total = 0
-    # Top-level .md files in data/policies/ belong to acme_robotics
-    if list(base_dir.glob("*.md")):
-        total += ingest_company_policies("acme_robotics", base_dir, persist_dir=persist_dir)
-
-    # Subdirectories (e.g. data/policies/nova_foods/) belong to that company_id
+    # Each company has its own subdirectory: data/policies/<company_id>/*.md
     for sub in sorted(base_dir.iterdir()):
         if sub.is_dir() and list(sub.glob("*.md")):
             total += ingest_company_policies(sub.name, sub, persist_dir=persist_dir)

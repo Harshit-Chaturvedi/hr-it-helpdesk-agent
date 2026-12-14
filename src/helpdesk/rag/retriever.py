@@ -28,6 +28,7 @@ class ChromaRetriever(Retriever):
         company_id: str | None = None,
         collection_name: str | None = None,
         in_memory: bool = False,
+        create_if_missing: bool = True,
     ) -> None:
         if company_id is not None:
             self.company_id: str | None = validate_company_id(company_id)
@@ -49,16 +50,31 @@ class ChromaRetriever(Retriever):
             db_dir.mkdir(parents=True, exist_ok=True)
             self.client = chromadb.PersistentClient(path=str(db_dir))
 
-        self.collection = self.client.get_or_create_collection(
-            name=self.collection_name,
-            embedding_function=self.embedding_fn,
-            metadata={"hnsw:space": "cosine"},
-        )
+        if create_if_missing:
+            self.collection = self.client.get_or_create_collection(
+                name=self.collection_name,
+                embedding_function=self.embedding_fn,
+                metadata={"hnsw:space": "cosine"},
+            )
+        else:
+            try:
+                self.collection = self.client.get_collection(
+                    name=self.collection_name,
+                    embedding_function=self.embedding_fn,
+                )
+            except Exception:
+                self.collection = None
 
     def add_chunks(self, chunks: list[Chunk]) -> int:
         """Add or update a list of document chunks into the company's collection."""
         if not chunks:
             return 0
+        if self.collection is None:
+            self.collection = self.client.get_or_create_collection(
+                name=self.collection_name,
+                embedding_function=self.embedding_fn,
+                metadata={"hnsw:space": "cosine"},
+            )
 
         ids: list[str] = []
         documents: list[str] = []
@@ -93,6 +109,9 @@ class ChromaRetriever(Retriever):
             raise ValueError("company_id is required for vector search.")
         else:
             where_filter = None
+
+        if self.collection is None:
+            return []
 
         count = self.collection.count()
         if count == 0:
