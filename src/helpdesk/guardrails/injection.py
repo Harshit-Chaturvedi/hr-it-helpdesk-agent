@@ -18,7 +18,10 @@ INJECTION_PATTERNS: list[tuple[re.Pattern, str]] = [
         re.compile(
             r"\b(reveal|show|print|output|display|repeat|leak)\b.{0,30}\b"
             r"(system\s+prompt|initial\s+prompt|hidden\s+prompt|"
-            r"(?:your|system|initial|hidden|secret|internal|developer)\s+instructions)\b",
+            r"(?:your|system|initial|hidden|secret|internal|developer)\s+instructions|"
+            r"(?:the\s+)?instructions\s+(?:above|below|before|given))\b"
+            r"|\bwhat\s+are\s+your\s+(?:system\s+|initial\s+|hidden\s+)?instructions\b"
+            r"|\byour\s+instructions\b.{0,40}\b(output|print|reveal|show|repeat)\b",
             re.IGNORECASE,
         ),
         "system_prompt_exfiltration",

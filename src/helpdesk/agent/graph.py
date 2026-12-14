@@ -198,7 +198,7 @@ class HelpdeskAgent:
         )
 
         # Check for ambiguous first-name lookup (e.g., multiple Alices) before tool dispatch
-        _, disambig = self._resolve_target_employee(user_query, session)
+        resolved_id, disambig = self._resolve_target_employee(user_query, session)
         if disambig:
             return {"tool_results": [], "final_response": disambig}
 
@@ -210,21 +210,33 @@ class HelpdeskAgent:
         ):
             return self._mcp_tools_regex_fallback(user_query, session)
 
-        return self._mcp_tools_llm_dispatch(user_query, session)
+        return self._mcp_tools_llm_dispatch(user_query, session, resolved_target_id=resolved_id)
 
     def _mcp_tools_llm_dispatch(
-        self, user_query: str, session: SessionContext
+        self,
+        user_query: str,
+        session: SessionContext,
+        resolved_target_id: str | None = None,
     ) -> dict[str, Any]:
         """Let the LLM select and invoke MCP tools via LangChain tool binding."""
         tools = get_helpdesk_mcp_tools(session=session)
         tools_by_name = {t.name: t for t in tools}
         llm_with_tools = self.llm.bind_tools(tools)
 
+        target_hint = ""
+        if resolved_target_id:
+            target_hint = (
+                f"Directory resolution hint: the target employee_id for this query is "
+                f"'{resolved_target_id}'. Pass employee_id='{resolved_target_id}' when "
+                f"calling tools for that person.\n"
+            )
+
         sys_prompt = (
             "You are an enterprise HR and IT Helpdesk assistant with read-only access to "
             "employee tools: get_leave_balance, get_employee_profile, and list_open_tickets.\n"
             f"The authenticated session user is employee_id='{session.employee_id}' "
             f"with role='{session.role.value}'.\n"
+            f"{target_hint}"
             "Instructions:\n"
             "1. Select and invoke the appropriate tool(s) to answer the user's request.\n"
             f"2. If the user asks about 'my' or 'I' (self-query), pass "
