@@ -1,0 +1,189 @@
+"""Tests for Phase D: widget.js, strict per-company CORS, demo portal, and Nova policies."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from db import seed as db_seed
+from src.helpdesk.api.app import create_app
+from src.helpdesk.api.auth import mint_jwt_token, verify_jwt_token
+from src.helpdesk.config import settings
+from src.helpdesk.contracts import UserRole
+from src.helpdesk.mcp_server.db import DatabaseManager
+from src.helpdesk.portal.app import create_portal_app
+from src.helpdesk.rag.ingest import ingest_company_policies
+from src.helpdesk.rag.retriever import ChromaRetriever
+
+ACME_SECRET = "acme-test-secret-at-least-32-bytes-long!"
+NOVA_SECRET = "nova-test-secret-at-least-32-bytes-long!"
+SECRETS = {"acme_robotics": ACME_SECRET, "nova_foods": NOVA_SECRET}
+
+
+class _DummyAgent:
+    def ask(
+        self,
+        query: str,
+        *,
+        company_id: str,
+        employee_id: str,
+        role: UserRole | str,
+    ) -> str:
+        return f"[{company_id}] <script>window.__xss=1</script> ok"
+
+
+def test_widget_js_is_safe_and_has_no_localstorage(tmp_path: Path) -> None:
+    app = create_app(
+        agent=_DummyAgent(),  # type: ignore[arg-type]
+        company_secrets=SECRETS,
+        company_allowed_origins={"acme_robotics": ["http://localhost:8001"]},
+        audit_log_path=tmp_path / "audit.jsonl",
+    )
+    client = TestClient(app)
+    resp = client.get("/widget.js")
+    assert resp.status_code == 200
+    js = resp.text
+    assert "localStorage" not in js
+    assert "sessionStorage" not in js
+    assert "innerHTML" not in js
+    assert "textContent" in js
+
+
+def test_cors_rejects_wildcard_and_enforces_per_company_origins(tmp_path: Path) -> None:
+    with pytest.raises(RuntimeError, match="Wildcard"):
+        create_app(
+            agent=_DummyAgent(),  # type: ignore[arg-type]
+            company_secrets=SECRETS,
+            company_allowed_origins={"acme_robotics": ["*"]},
+            audit_log_path=tmp_path / "audit.jsonl",
+        )
+
+    app = create_app(
+        agent=_DummyAgent(),  # type: ignore[arg-type]
+        company_secrets=SECRETS,
+        company_allowed_origins={
+            "acme_robotics": ["https://acme.example.com"],
+            "nova_foods": ["https://nova.example.com"],
+        },
+        audit_log_path=tmp_path / "audit.jsonl",
+    )
+    client = TestClient(app)
+
+    # Disallowed origin on preflight
+    pre_evil = client.options(
+        "/chat",
+        headers={
+            "Origin": "https://evil.example.com",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+    assert "access-control-allow-origin" not in pre_evil.headers
+
+    # Allowed origin for Nova cannot call /chat with an Acme token
+    acme_token = mint_jwt_token(
+        company_id="acme_robotics",
+        employee_id="E102",
+        role="employee",
+        secret=ACME_SECRET,
+        issuer=settings.jwt_issuer,
+        audience=settings.jwt_audience,
+    )
+    cross_origin = client.post(
+        "/chat",
+        headers={
+            "Authorization": f"Bearer {acme_token}",
+            "Origin": "https://nova.example.com",
+        },
+        json={"query": "hello"},
+    )
+    assert cross_origin.status_code == 403
+
+    # Acme's own origin succeeds
+    same_origin = client.post(
+        "/chat",
+        headers={
+            "Authorization": f"Bearer {acme_token}",
+            "Origin": "https://acme.example.com",
+        },
+        json={"query": "hello"},
+    )
+    assert same_origin.status_code == 200
+
+
+def test_demo_portal_disabled_in_production_and_never_leaks_secrets() -> None:
+    with pytest.raises(RuntimeError, match="production"):
+        create_portal_app(company_secrets=SECRETS, app_env="production")
+
+    portal = create_portal_app(
+        api_url="http://localhost:8000",
+        company_secrets=SECRETS,
+        app_env="development",
+    )
+    client = TestClient(portal)
+
+    home = client.get("/")
+    assert home.status_code == 200
+    html = home.text
+    assert "DEMO ONLY" in html
+    assert "http://localhost:8000/widget.js" in html
+    assert ACME_SECRET not in html
+    assert NOVA_SECRET not in html
+    assert "localStorage" not in html
+
+    # All 6 demo personas issue valid short-lived JWTs
+    for cid in ("acme_robotics", "nova_foods"):
+        for eid, expected_role in [("E102", "employee"), ("E101", "hr"), ("E103", "it_admin")]:
+            tok_resp = client.post("/api/demo-token", json={"company_id": cid, "employee_id": eid})
+            assert tok_resp.status_code == 200
+            data = tok_resp.json()
+            assert data["expires_in"] <= 300
+            ctx = verify_jwt_token(
+                data["token"],
+                company_secrets=SECRETS,
+                issuer=settings.jwt_issuer,
+                audience=settings.jwt_audience,
+            )
+            assert ctx.company_id == cid
+            assert ctx.employee_id == eid
+            assert ctx.role.value == expected_role
+
+
+def test_demo_seeding_disabled_in_production(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "app_env", "production")
+    called = False
+
+    def _fail_if_called(*_args: object, **_kwargs: object) -> bool:
+        nonlocal called
+        called = True
+        return True
+
+    monkeypatch.setattr(db_seed, "seed_postgres", _fail_if_called)
+    db_seed.main()
+    assert called is False
+
+    mgr = DatabaseManager(db_path=tmp_path / "missing.db", use_sqlite_fallback=True)
+    with pytest.raises(RuntimeError, match="production"):
+        mgr.execute_read_query("SELECT 1", ())
+
+
+def test_nova_policies_differ_from_acme(tmp_path: Path) -> None:
+    chroma_dir = tmp_path / "chroma"
+    ingest_company_policies("acme_robotics", Path("data/policies/acme_robotics"), chroma_dir)
+    ingest_company_policies("nova_foods", Path("data/policies/nova_foods"), chroma_dir)
+
+    acme_ret = ChromaRetriever(persist_dir=chroma_dir, company_id="acme_robotics")
+    nova_ret = ChromaRetriever(persist_dir=chroma_dir, company_id="nova_foods")
+
+    acme_wfh = acme_ret.search("home office setup stipend", top_k=2)
+    nova_wfh = nova_ret.search("home office setup stipend", top_k=2)
+    assert any("35,000" in c.text for c in acme_wfh)
+    assert any("20,000" in c.text for c in nova_wfh)
+
+    acme_pw = acme_ret.search("account lockout failed login attempts", top_k=2)
+    nova_pw = nova_ret.search("account lockout failed login attempts", top_k=2)
+    assert any("five (5)" in c.text for c in acme_pw)
+    assert any("three (3)" in c.text for c in nova_pw)

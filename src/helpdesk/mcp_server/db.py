@@ -63,6 +63,10 @@ class DatabaseManager:
 
     def _get_sqlite_conn(self) -> sqlite3.Connection:
         if not self.db_path.is_file():
+            if settings.app_env.lower().strip() == "production":
+                raise RuntimeError(
+                    "SQLite database missing and demo auto-seeding is disabled in production."
+                )
             from db.seed import seed_sqlite
 
             seed_sqlite(self.db_path)

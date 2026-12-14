@@ -624,7 +624,10 @@ def seed_postgres(database_url: str | None = None) -> bool:
 
 
 def main() -> None:
-    """Seed available database backends."""
+    """Seed available database backends (demo/development mode only)."""
+    if settings.app_env.lower().strip() == "production":
+        print("Skipping demo database seeding because APP_ENV=production.")
+        return
     pg_success = seed_postgres()
     if not pg_success and settings.use_sqlite_fallback:
         print("Falling back to local SQLite database seeding...")

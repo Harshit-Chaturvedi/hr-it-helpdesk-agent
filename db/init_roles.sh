@@ -29,6 +29,10 @@ psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" <<-E
     REVOKE INSERT, UPDATE, TRUNCATE ON companies, employees, leave_balances, it_tickets FROM helpdesk_deleter;
 EOSQL
 
+if [ "${APP_ENV:-development}" != "production" ] && [ -f /opt/helpdesk/demo_seed.sql ]; then
+    psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -f /opt/helpdesk/demo_seed.sql
+fi
+
 if [ -n "${POSTGRES_TEST_DB:-}" ] && [ "${POSTGRES_TEST_DB}" != "${POSTGRES_DB}" ]; then
     psql -v ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname "$POSTGRES_DB" -c "CREATE DATABASE \"${POSTGRES_TEST_DB}\";" || true
 fi

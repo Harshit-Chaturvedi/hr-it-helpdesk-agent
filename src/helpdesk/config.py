@@ -91,9 +91,10 @@ class Settings(BaseSettings):
     rate_limit_per_company: int = Field(default=200, alias="RATE_LIMIT_PER_COMPANY")
     rate_limit_window_seconds: int = Field(default=60, alias="RATE_LIMIT_WINDOW_SECONDS")
 
-    # FastAPI JWT Authentication
+    # FastAPI JWT Authentication & Per-Company CORS
     jwt_secret: str | None = Field(default=None, alias="JWT_SECRET")
     company_jwt_secrets: str | None = Field(default=None, alias="COMPANY_JWT_SECRETS")
+    company_allowed_origins: str | None = Field(default=None, alias="COMPANY_ALLOWED_ORIGINS")
     jwt_issuer: str = Field(default="helpdesk-auth", alias="JWT_ISSUER")
     jwt_audience: str = Field(default="helpdesk-api", alias="JWT_AUDIENCE")
 
@@ -107,6 +108,22 @@ class Settings(BaseSettings):
                 "COMPANY_JWT_SECRETS must be a JSON object mapping company_id to secret."
             )
         return {str(k).strip().lower(): str(v).strip() for k, v in data.items()}
+
+    def get_company_allowed_origins(self) -> dict[str, list[str]]:
+        """Parse per-company CORS allowed origins from COMPANY_ALLOWED_ORIGINS JSON."""
+        if not self.company_allowed_origins or not self.company_allowed_origins.strip():
+            return {}
+        data = json.loads(self.company_allowed_origins)
+        if not isinstance(data, dict):
+            raise ValueError(
+                "COMPANY_ALLOWED_ORIGINS must be a JSON object mapping company_id to origin list."
+            )
+        parsed: dict[str, list[str]] = {}
+        for cid, origins in data.items():
+            if not isinstance(origins, list):
+                raise ValueError(f"Allowed origins for '{cid}' must be a list of origin strings.")
+            parsed[str(cid).strip().lower()] = [str(o).strip().rstrip("/") for o in origins]
+        return parsed
 
     def get_active_api_key(self) -> str | None:
         """Resolve the active API key according to the configured LLM provider."""

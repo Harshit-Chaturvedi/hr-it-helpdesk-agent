@@ -51,6 +51,7 @@ def test_postgres_schema_seed_and_all_queries() -> None:
         with conn.cursor() as cur:
             cur.execute(init_sql)
         conn.commit()
+    assert seed_postgres(test_url) is True
 
     assert seed_postgres(test_url) is True
     db = DatabaseManager(database_url=test_url, use_sqlite_fallback=False)
@@ -181,6 +182,7 @@ def test_postgres_delete_employee_and_company_isolates_other_companies() -> None
         with conn.cursor() as cur:
             cur.execute(init_sql)
         conn.commit()
+    assert seed_postgres(test_url) is True
 
     db = DatabaseManager(database_url=test_url, use_sqlite_fallback=False)
     emp_res = delete_employee_data_db("E102", company_id="acme_robotics", db=db)

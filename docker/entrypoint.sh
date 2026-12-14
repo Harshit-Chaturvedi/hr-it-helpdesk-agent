@@ -1,8 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
-# Seed bundled demo policies into the persistent policies volume without overwriting uploads
-python - <<'PY'
+if [ "${APP_ENV:-development}" != "production" ]; then
+    # Seed demo policies only in non-production mode without overwriting uploaded files
+    python - <<'PY'
 import shutil
 from pathlib import Path
 
@@ -19,7 +20,7 @@ if src_root.is_dir():
                 shutil.copy2(src_file, dst_file)
 PY
 
-# Index all company policies into ChromaDB on startup
-python -m src.helpdesk.rag.ingest
+    python -m src.helpdesk.rag.ingest
+fi
 
 exec uvicorn src.helpdesk.api.app:create_app --factory --host 0.0.0.0 --port 8000

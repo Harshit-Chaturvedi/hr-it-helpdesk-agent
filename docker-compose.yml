@@ -10,11 +10,13 @@ services:
       POSTGRES_TEST_DB: ${POSTGRES_TEST_DB:?POSTGRES_TEST_DB must be set in .env}
       POSTGRES_READER_PASSWORD: ${POSTGRES_READER_PASSWORD:?POSTGRES_READER_PASSWORD must be set in .env}
       POSTGRES_DELETER_PASSWORD: ${POSTGRES_DELETER_PASSWORD:?POSTGRES_DELETER_PASSWORD must be set in .env}
+      APP_ENV: ${APP_ENV:-development}
     ports:
       - "127.0.0.1:5432:5432"
     volumes:
       - ./db/init.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
       - ./db/init_roles.sh:/docker-entrypoint-initdb.d/02_init_roles.sh:ro
+      - ./db/demo_seed.sql:/opt/helpdesk/demo_seed.sql:ro
       - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]

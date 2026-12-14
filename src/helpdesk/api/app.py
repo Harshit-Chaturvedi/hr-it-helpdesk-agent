@@ -5,8 +5,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile, status
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Request, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.helpdesk.agent.graph import HelpdeskAgent
@@ -34,6 +36,34 @@ from src.helpdesk.rag.upload import (
 )
 
 MIN_JWT_SECRET_BYTES = 32
+WIDGET_JS_PATH = Path(__file__).resolve().parent / "static" / "widget.js"
+
+
+def _validate_allowed_origins(
+    raw_origins: dict[str, list[str]] | None,
+    company_ids: set[str],
+) -> tuple[dict[str, list[str]], list[str]]:
+    """Validate per-company CORS origins and forbid wildcard '*'."""
+    per_company: dict[str, list[str]] = {cid: [] for cid in company_ids}
+    union: list[str] = []
+    if not raw_origins:
+        return per_company, union
+
+    for raw_cid, origins in raw_origins.items():
+        cid = validate_company_id(raw_cid)
+        cleaned: list[str] = []
+        for origin in origins:
+            norm = origin.strip().rstrip("/")
+            if norm == "*" or "*" in norm:
+                raise RuntimeError(
+                    f"Wildcard origin '{origin}' is forbidden in COMPANY_ALLOWED_ORIGINS."
+                )
+            if norm:
+                cleaned.append(norm)
+                if norm not in union:
+                    union.append(norm)
+        per_company[cid] = cleaned
+    return per_company, union
 
 
 class ChatRequest(BaseModel):
@@ -91,6 +121,7 @@ def create_app(
     *,
     agent: HelpdeskAgent | None = None,
     company_secrets: dict[str, str] | None = None,
+    company_allowed_origins: dict[str, list[str]] | None = None,
     jwt_issuer: str | None = None,
     jwt_audience: str | None = None,
     policies_dir: Path | str | None = None,
@@ -104,6 +135,12 @@ def create_app(
     """Create and configure the multi-company FastAPI application."""
     resolved_secrets = _validate_company_secrets(
         company_secrets if company_secrets is not None else settings.get_company_jwt_secrets()
+    )
+    resolved_origins, union_origins = _validate_allowed_origins(
+        company_allowed_origins
+        if company_allowed_origins is not None
+        else settings.get_company_allowed_origins(),
+        set(resolved_secrets.keys()),
     )
     resolved_issuer = jwt_issuer or settings.jwt_issuer
     resolved_audience = jwt_audience or settings.jwt_audience
@@ -120,8 +157,16 @@ def create_app(
         title="HR & IT Helpdesk AI Agent API",
         version="0.2.0",
     )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=union_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
 
     def get_current_session(
+        request: Request,
         authorization: str | None = Header(default=None),
     ) -> SessionContext:
         if not authorization or not authorization.lower().startswith("bearer "):
@@ -131,12 +176,22 @@ def create_app(
                 headers={"WWW-Authenticate": "Bearer"},
             )
         token = authorization[7:].strip()
-        return verify_jwt_token(
+        session = verify_jwt_token(
             token,
             company_secrets=resolved_secrets,
             issuer=resolved_issuer,
             audience=resolved_audience,
         )
+        origin = request.headers.get("origin")
+        if origin is not None:
+            norm_origin = origin.strip().rstrip("/")
+            allowed_for_company = resolved_origins.get(session.company_id, [])
+            if norm_origin not in allowed_for_company:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Origin is not allowed for this company.",
+                )
+        return session
 
     def _require_verified_hr(session: SessionContext, action: str) -> None:
         if session.role != UserRole.HR:
@@ -197,6 +252,10 @@ def create_app(
     @app.get("/health")
     def health() -> dict[str, Any]:
         return {"status": "ok"}
+
+    @app.get("/widget.js")
+    def widget_script() -> FileResponse:
+        return FileResponse(WIDGET_JS_PATH, media_type="application/javascript")
 
     @app.post("/chat", response_model=ChatResponse)
     async def chat(
