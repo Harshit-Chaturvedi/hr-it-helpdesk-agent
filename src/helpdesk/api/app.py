@@ -20,10 +20,17 @@ from src.helpdesk.api.governance import (
 )
 from src.helpdesk.config import settings
 from src.helpdesk.contracts import SessionContext, UserRole
-from src.helpdesk.mcp_server.db import validate_company_id
+from src.helpdesk.mcp_server.db import (
+    DatabaseManager,
+    delete_company_data_db,
+    delete_employee_data_db,
+    validate_company_id,
+    validate_employee_id,
+)
 from src.helpdesk.rag.upload import (
     MAX_POLICY_FILE_BYTES,
     PolicyUploadError,
+    delete_company_vectors_and_files,
     upload_and_index_policy,
 )
 
@@ -90,6 +97,7 @@ def create_app(
     policies_dir: Path | str | None = None,
     chroma_persist_dir: Path | str | None = None,
     audit_log_path: Path | str | None = None,
+    db: DatabaseManager | None = None,
     rate_limit_per_user: int | None = None,
     rate_limit_per_company: int | None = None,
     rate_limit_window_seconds: int | None = None,
@@ -300,5 +308,100 @@ def create_app(
         bounded_limit = max(1, min(limit, 500))
         events = audit_logger.read_company_events(session.company_id, limit=bounded_limit)
         return {"company_id": session.company_id, "events": events}
+
+    @app.delete("/employees/{employee_id}")
+    async def delete_employee(
+        employee_id: str,
+        session: SessionContext = Depends(get_current_session),
+    ) -> dict[str, Any]:
+        if session.role != UserRole.HR:
+            audit_logger.log_event(
+                company_id=session.company_id,
+                employee_id=session.employee_id,
+                role=session.role.value,
+                action="delete_employee",
+                outcome="denied",
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only HR users may delete employee data.",
+            )
+        try:
+            clean_target = validate_employee_id(employee_id)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+        counts = await run_in_threadpool(
+            delete_employee_data_db,
+            clean_target,
+            company_id=session.company_id,
+            db=db,
+        )
+        if counts["employees_deleted"] == 0:
+            audit_logger.log_event(
+                company_id=session.company_id,
+                employee_id=session.employee_id,
+                role=session.role.value,
+                action="delete_employee",
+                outcome="not_found",
+            )
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Employee '{clean_target}' not found in company '{session.company_id}'.",
+            )
+
+        audit_logger.log_event(
+            company_id=session.company_id,
+            employee_id=session.employee_id,
+            role=session.role.value,
+            action="delete_employee",
+            outcome="success",
+        )
+        return {
+            "company_id": session.company_id,
+            "employee_id": clean_target,
+            **counts,
+        }
+
+    @app.delete("/company")
+    async def delete_company(
+        session: SessionContext = Depends(get_current_session),
+    ) -> dict[str, Any]:
+        if session.role != UserRole.HR:
+            audit_logger.log_event(
+                company_id=session.company_id,
+                employee_id=session.employee_id,
+                role=session.role.value,
+                action="delete_company",
+                outcome="denied",
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only HR users may delete company data.",
+            )
+
+        db_counts = await run_in_threadpool(
+            delete_company_data_db,
+            company_id=session.company_id,
+            db=db,
+        )
+        rag_counts = await run_in_threadpool(
+            delete_company_vectors_and_files,
+            company_id=session.company_id,
+            policies_dir=policies_dir,
+            persist_dir=chroma_persist_dir,
+        )
+        audit_logger.log_event(
+            company_id=session.company_id,
+            employee_id=session.employee_id,
+            role=session.role.value,
+            action="delete_company",
+            outcome="success",
+        )
+        return {
+            "company_id": session.company_id,
+            **db_counts,
+            **rag_counts,
+        }
 
     return app

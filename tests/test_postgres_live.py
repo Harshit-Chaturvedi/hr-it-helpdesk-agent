@@ -13,6 +13,8 @@ from db.seed import migrate_postgres_if_needed, seed_postgres
 from src.helpdesk.config import settings
 from src.helpdesk.mcp_server.db import (
     DatabaseManager,
+    delete_company_data_db,
+    delete_employee_data_db,
     find_employees_by_name_db,
     get_employee_profile_db,
     get_leave_balance_db,
@@ -167,3 +169,26 @@ def test_postgres_reader_role_is_readonly() -> None:
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             cur.execute("DELETE FROM employees WHERE company_id = %s", ("acme_robotics",))
         conn.rollback()
+
+
+@pytest.mark.postgres
+def test_postgres_delete_employee_and_company_isolates_other_companies() -> None:
+    """Verify delete_employee_data_db and delete_company_data_db on real PostgreSQL."""
+    test_url = _get_test_db_url()
+    _reset_test_schema(test_url)
+    init_sql = Path("db/init.sql").read_text(encoding="utf-8")
+    with psycopg.connect(test_url, connect_timeout=3) as conn:
+        with conn.cursor() as cur:
+            cur.execute(init_sql)
+        conn.commit()
+
+    db = DatabaseManager(database_url=test_url, use_sqlite_fallback=False)
+    emp_res = delete_employee_data_db("E102", company_id="acme_robotics", db=db)
+    assert emp_res["employees_deleted"] == 1
+    assert get_employee_profile_db("E102", company_id="acme_robotics", db=db) is None
+    assert get_employee_profile_db("E102", company_id="nova_foods", db=db) is not None
+
+    co_res = delete_company_data_db(company_id="acme_robotics", db=db)
+    assert co_res["companies_deleted"] == 1
+    assert list_employees_db(company_id="acme_robotics", db=db) == []
+    assert len(list_employees_db(company_id="nova_foods", db=db)) == 4

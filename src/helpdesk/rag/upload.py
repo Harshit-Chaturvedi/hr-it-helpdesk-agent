@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -94,4 +95,32 @@ def upload_and_index_policy(
         "company_id": clean_cid,
         "filename": safe_name,
         "chunks_indexed": indexed,
+    }
+
+
+def delete_company_vectors_and_files(
+    *,
+    company_id: str,
+    policies_dir: Path | str | None = None,
+    persist_dir: Path | str | None = None,
+) -> dict[str, bool]:
+    """Delete a company's ChromaDB collection and uploaded policy directory."""
+    clean_cid = validate_company_id(company_id)
+    retriever = ChromaRetriever(
+        persist_dir=persist_dir or settings.chroma_persist_dir,
+        company_id=clean_cid,
+        create_if_missing=False,
+    )
+    vectors_deleted = retriever.delete_collection()
+
+    base_dir = Path(policies_dir or settings.policies_dir).resolve()
+    company_dir = (base_dir / clean_cid).resolve()
+    files_deleted = False
+    if company_dir.parent == base_dir and company_dir.is_dir():
+        shutil.rmtree(company_dir)
+        files_deleted = True
+
+    return {
+        "vectors_deleted": vectors_deleted,
+        "policy_files_deleted": files_deleted,
     }

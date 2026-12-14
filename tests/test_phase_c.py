@@ -6,9 +6,17 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from db.seed import seed_sqlite
 from src.helpdesk.api.app import create_app
 from src.helpdesk.api.auth import mint_jwt_token
 from src.helpdesk.contracts import UserRole
+from src.helpdesk.mcp_server.db import (
+    DatabaseManager,
+    get_employee_profile_db,
+    get_leave_balance_db,
+    list_employees_db,
+    list_open_tickets_db,
+)
 from src.helpdesk.rag.retriever import ChromaRetriever
 from src.helpdesk.rag.upload import MAX_POLICY_FILE_BYTES
 
@@ -32,6 +40,7 @@ class _DummyAgent:
 def _make_client(
     tmp_path: Path,
     *,
+    db: DatabaseManager | None = None,
     rate_limit_per_user: int = 30,
     rate_limit_per_company: int = 200,
 ) -> TestClient:
@@ -41,6 +50,7 @@ def _make_client(
         policies_dir=tmp_path / "policies",
         chroma_persist_dir=tmp_path / "chroma",
         audit_log_path=tmp_path / "logs" / "audit.jsonl",
+        db=db,
         rate_limit_per_user=rate_limit_per_user,
         rate_limit_per_company=rate_limit_per_company,
     )
@@ -247,3 +257,74 @@ def test_usage_tracking_and_privacy_safe_audit_log(tmp_path: Path) -> None:
     assert "nova secret query" not in raw_log
     assert "Bearer" not in raw_log
     assert "eyJ" not in raw_log
+
+
+def test_delete_employee_and_company_isolates_other_companies(tmp_path: Path) -> None:
+    db_path = tmp_path / "test.db"
+    seed_sqlite(db_path)
+    db = DatabaseManager(db_path=db_path, use_sqlite_fallback=True)
+    client = _make_client(tmp_path, db=db)
+
+    # Seed policy vectors for both companies
+    acme_hr = _auth("acme_robotics", "E101", "hr")
+    nova_hr = _auth("nova_foods", "E101", "hr")
+    acme_emp = _auth("acme_robotics", "E102", "employee")
+
+    assert (
+        client.post(
+            "/policies/upload",
+            headers=acme_hr,
+            files={"file": ("acme_leave.md", b"# Acme Leave\nAcme 20 days.", "text/markdown")},
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            "/policies/upload",
+            headers=nova_hr,
+            files={"file": ("nova_leave.md", b"# Nova Leave\nNova 25 days.", "text/markdown")},
+        ).status_code
+        == 200
+    )
+
+    # Non-HR cannot delete employee or company
+    assert client.delete("/employees/E102", headers=acme_emp).status_code == 403
+    assert client.delete("/company", headers=acme_emp).status_code == 403
+
+    # Delete E102 in acme_robotics -> nova_foods E102 must remain intact
+    del_emp = client.delete("/employees/E102", headers=acme_hr)
+    assert del_emp.status_code == 200
+    assert del_emp.json()["employees_deleted"] == 1
+    assert get_employee_profile_db("E102", company_id="acme_robotics", db=db) is None
+    assert get_leave_balance_db("E102", company_id="acme_robotics", db=db) is None
+    assert list_open_tickets_db("E102", company_id="acme_robotics", db=db) == []
+
+    nova_e102 = get_employee_profile_db("E102", company_id="nova_foods", db=db)
+    assert nova_e102 is not None and nova_e102.name == "Bob Chen"
+
+    # Delete entire acme_robotics company -> DB, files, and vectors removed; nova_foods untouched
+    del_co = client.delete("/company", headers=acme_hr)
+    assert del_co.status_code == 200
+    del_data = del_co.json()
+    assert del_data["companies_deleted"] == 1
+    assert del_data["vectors_deleted"] is True
+    assert del_data["policy_files_deleted"] is True
+    assert list_employees_db(company_id="acme_robotics", db=db) == []
+    assert not (tmp_path / "policies" / "acme_robotics").exists()
+
+    acme_ret = ChromaRetriever(
+        persist_dir=tmp_path / "chroma",
+        company_id="acme_robotics",
+        create_if_missing=False,
+    )
+    assert acme_ret.search("Acme 20 days", top_k=3) == []
+
+    # Nova Foods DB, policy files, and vectors are untouched
+    assert len(list_employees_db(company_id="nova_foods", db=db)) == 4
+    assert (tmp_path / "policies" / "nova_foods" / "nova_leave.md").is_file()
+    nova_ret = ChromaRetriever(
+        persist_dir=tmp_path / "chroma",
+        company_id="nova_foods",
+        create_if_missing=False,
+    )
+    assert any("Nova 25 days" in c.text for c in nova_ret.search("Nova 25 days", top_k=3))

@@ -104,6 +104,41 @@ class DatabaseManager:
         finally:
             conn.close()
 
+    def execute_delete_batch(
+        self,
+        statements: list[tuple[str, tuple[Any, ...]]],
+    ) -> list[int]:
+        """Execute parameterized DELETE statements inside a single transaction."""
+        if not self.use_sqlite_fallback:
+            import psycopg
+
+            counts: list[int] = []
+            with (
+                psycopg.connect(self.database_url, connect_timeout=3) as conn,
+                conn.transaction(),
+                conn.cursor() as cur,
+            ):
+                    for query, params in statements:
+                        cur.execute(query.replace("?", "%s"), params)
+                        counts.append(cur.rowcount or 0)
+            return counts
+
+        conn = self._get_sqlite_conn()
+        counts = []
+        try:
+            cur = conn.cursor()
+            cur.execute("BEGIN IMMEDIATE")
+            for query, params in statements:
+                cur.execute(query, params)
+                counts.append(cur.rowcount or 0)
+            conn.commit()
+            return counts
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
 
 _db_manager = DatabaseManager()
 
@@ -259,3 +294,62 @@ def find_employees_by_name_db(
         if clean in (emp_lower, first_name):
             exact_or_first.append(emp)
     return exact_or_first
+
+
+def delete_employee_data_db(
+    employee_id: str,
+    *,
+    company_id: str,
+    db: DatabaseManager | None = None,
+) -> dict[str, int]:
+    """Delete all database records for one employee within a single company."""
+    clean_cid = validate_company_id(company_id)
+    clean_id = validate_employee_id(employee_id)
+    manager = db or _db_manager
+
+    counts = manager.execute_delete_batch(
+        [
+            (
+                "DELETE FROM it_tickets WHERE company_id = ? AND employee_id = ?",
+                (clean_cid, clean_id),
+            ),
+            (
+                "DELETE FROM leave_balances WHERE company_id = ? AND employee_id = ?",
+                (clean_cid, clean_id),
+            ),
+            (
+                "DELETE FROM employees WHERE company_id = ? AND employee_id = ?",
+                (clean_cid, clean_id),
+            ),
+        ]
+    )
+    return {
+        "tickets_deleted": counts[0],
+        "leave_balances_deleted": counts[1],
+        "employees_deleted": counts[2],
+    }
+
+
+def delete_company_data_db(
+    *,
+    company_id: str,
+    db: DatabaseManager | None = None,
+) -> dict[str, int]:
+    """Delete all database records belonging to a single company."""
+    clean_cid = validate_company_id(company_id)
+    manager = db or _db_manager
+
+    counts = manager.execute_delete_batch(
+        [
+            ("DELETE FROM it_tickets WHERE company_id = ?", (clean_cid,)),
+            ("DELETE FROM leave_balances WHERE company_id = ?", (clean_cid,)),
+            ("DELETE FROM employees WHERE company_id = ?", (clean_cid,)),
+            ("DELETE FROM companies WHERE company_id = ?", (clean_cid,)),
+        ]
+    )
+    return {
+        "tickets_deleted": counts[0],
+        "leave_balances_deleted": counts[1],
+        "employees_deleted": counts[2],
+        "companies_deleted": counts[3],
+    }
