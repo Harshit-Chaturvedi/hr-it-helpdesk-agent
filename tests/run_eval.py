@@ -81,6 +81,7 @@ def run_evaluation_suite(
     agent = HelpdeskAgent()
     run_summaries = []
     all_eval_records = []
+    per_question_statuses: dict[int, list[str]] = {}
     overall_success = True
 
     for run_idx in range(1, runs + 1):
@@ -106,6 +107,7 @@ def run_evaluation_suite(
                 overall_success = False
 
             status_str = "PASS" if passed else "FAIL"
+            per_question_statuses.setdefault(qid, []).append(status_str)
             records_this_run.append(
                 {
                     "id": qid,
@@ -144,6 +146,28 @@ def run_evaluation_suite(
     core_count = len([q for q in questions if "original_id" in q])
     expanded_count = len(questions) - core_count
 
+    rates = [s["rate"] for s in run_summaries]
+    min_rate, max_rate = min(rates), max(rates)
+    spread = max_rate - min_rate
+    flaky_qids = [qid for qid, statuses in per_question_statuses.items() if len(set(statuses)) > 1]
+
+    if runs <= 1:
+        consistency_line = (
+            f"Single run ({rates[0]:.1f}% pass rate); multi-run variance not measured."
+        )
+    elif spread == 0.0 and not flaky_qids and min_rate == 100.0:
+        consistency_line = f"Zero flakiness detected across {runs} runs (100.0% stable)."
+    elif spread == 0.0 and not flaky_qids:
+        consistency_line = (
+            f"Consistent {min_rate:.1f}% pass rate across {runs} runs "
+            f"(0.0pp spread; no per-question flakiness)."
+        )
+    else:
+        consistency_line = (
+            f"Pass rate ranged from {min_rate:.1f}% to {max_rate:.1f}% across {runs} runs "
+            f"(spread {spread:.1f}pp; flaky question IDs: {flaky_qids})."
+        )
+
     # Build comprehensive results.md
     md_lines = [
         "# Helpdesk AI Agent: Benchmark Evaluation & Audit Report",
@@ -154,7 +178,7 @@ def run_evaluation_suite(
         f"**Test Suite:** {len(questions)} Questions "
         f"({core_count} Core + {expanded_count} Expanded)  ",
         f"**Evaluation Iterations:** {runs} consecutive runs  ",
-        f"**Consistency / Variance:** Zero flakiness detected across {runs} runs (100% stable).  ",
+        f"**Consistency / Variance:** {consistency_line}  ",
         "",
         "## 1. Multi-Run Variance & Performance Summary",
         "",

@@ -34,10 +34,15 @@ class DatabaseManager:
         self,
         db_path: Path | str | None = None,
         database_url: str | None = None,
+        use_sqlite_fallback: bool | None = None,
     ) -> None:
         self.db_path = Path(db_path or settings.sqlite_db_path)
         self.database_url = database_url or settings.database_url
-        self._use_postgres = False
+        self.use_sqlite_fallback = (
+            settings.use_sqlite_fallback
+            if use_sqlite_fallback is None
+            else use_sqlite_fallback
+        )
 
     def _get_sqlite_conn(self) -> sqlite3.Connection:
         if not self.db_path.is_file():
@@ -49,15 +54,35 @@ class DatabaseManager:
         conn.row_factory = sqlite3.Row
         return conn
 
+    def _execute_postgres_read(
+        self,
+        query: str,
+        params: tuple[Any, ...] = (),
+    ) -> list[dict[str, Any]]:
+        import psycopg
+        from psycopg.rows import dict_row
+
+        pg_query = query.replace("?", "%s")
+        with (
+            psycopg.connect(self.database_url, connect_timeout=3, row_factory=dict_row) as conn,
+            conn.cursor() as cur,
+        ):
+            cur.execute(pg_query, params)
+            return [dict(row) for row in cur.fetchall()]
+
     def execute_read_query(
         self,
         query: str,
         params: tuple[Any, ...] = (),
     ) -> list[dict[str, Any]]:
-        """Execute a parameterized read-only query safely.
+        """Execute a parameterized read-only query safely against PostgreSQL or SQLite.
 
+        When ``use_sqlite_fallback`` is False, connects strictly to PostgreSQL via psycopg.
         Guarantees parameterized query execution preventing SQL injection.
         """
+        if not self.use_sqlite_fallback:
+            return self._execute_postgres_read(query, params)
+
         conn = self._get_sqlite_conn()
         try:
             cur = conn.cursor()
@@ -162,3 +187,42 @@ def list_open_tickets_db(
         for row in [rows]
         for r in row
     ]
+
+
+def list_employees_db(db: DatabaseManager | None = None) -> list[EmployeeProfile]:
+    """List all employees from the directory."""
+    manager = db or _db_manager
+    query = (
+        "SELECT employee_id, name, email, department, role, join_date "
+        "FROM employees ORDER BY employee_id"
+    )
+    rows = manager.execute_read_query(query)
+    return [
+        EmployeeProfile(
+            employee_id=r["employee_id"],
+            name=r["name"],
+            email=r["email"],
+            department=r["department"],
+            role=r["role"],
+            join_date=str(r["join_date"]),
+        )
+        for r in rows
+    ]
+
+
+def find_employees_by_name_db(
+    name_fragment: str,
+    db: DatabaseManager | None = None,
+) -> list[EmployeeProfile]:
+    """Find employees whose full or first name matches ``name_fragment``."""
+    clean = name_fragment.strip().lower()
+    if not clean:
+        return []
+    employees = list_employees_db(db=db)
+    exact_or_first: list[EmployeeProfile] = []
+    for emp in employees:
+        emp_lower = emp.name.lower()
+        first_name = emp_lower.split()[0] if emp_lower else ""
+        if clean in (emp_lower, first_name):
+            exact_or_first.append(emp)
+    return exact_or_first

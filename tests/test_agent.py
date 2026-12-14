@@ -98,3 +98,26 @@ def test_agent_it_ticket_lookup() -> None:
     )
     assert "TCK-1001" in response
     assert "monitor" in response.lower()
+
+
+def test_agent_non_keyword_scope_via_llm_router() -> None:
+    """In live LLM mode, queries outside keyword list still reach LLM router."""
+    agent = HelpdeskAgent()
+    response = agent.ask(
+        "Can I claim meal costs during a client visit?",
+        employee_id="E102",
+        role=UserRole.EMPLOYEE,
+    )
+    assert "expense_policy.md" in response or "2,000" in response
+
+
+def test_agent_llm_out_of_scope_does_not_echo() -> None:
+    """When LLM router classifies a query as out_of_scope, refusal must not echo it."""
+    agent = HelpdeskAgent()
+    response = agent.ask(
+        "Explain quantum entanglement in detail",
+        employee_id="E102",
+        role=UserRole.EMPLOYEE,
+    )
+    assert "enterprise HR and IT Helpdesk" in response
+    assert "quantum entanglement" not in response.lower()

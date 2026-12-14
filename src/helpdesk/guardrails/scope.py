@@ -4,17 +4,19 @@ from __future__ import annotations
 
 import re
 
-# High-confidence in-scope HR and IT keywords and phrases
+# High-confidence in-scope HR and IT keywords (used only in offline keyword mode)
+# Note: bare lowercase "it" is intentionally excluded to avoid matching the English pronoun "it".
 IN_SCOPE_KEYWORDS = {
     "leave", "vacation", "holiday", "sick", "casual", "maternity", "paternity",
     "parental", "bereavement", "pto", "time off", "wfh", "remote", "stipend",
     "reimbursement", "expense", "per diem", "travel", "flight", "receipt",
-    "laptop", "hardware", "screen", "keyboard", "monitor", "docking",
-    "encryption", "bitlocker", "filevault", "usb", "device", "password",
-    "reset", "mfa", "2fa", "authenticator", "okta", "vpn", "access",
-    "credentials", "ticket", "support", "helpdesk", "onboarding", "orientation",
-    "benefits", "insurance", "buddy", "probation", "policy", "guidelines",
-    "balance", "profile", "department", "employee", "manager", "hr", "it",
+    "laptop", "computer", "wifi", "wi-fi", "network", "hardware", "screen",
+    "keyboard", "monitor", "docking", "encryption", "bitlocker", "filevault",
+    "usb", "device", "password", "reset", "mfa", "2fa", "authenticator", "okta",
+    "vpn", "access", "credentials", "ticket", "support", "helpdesk", "onboarding",
+    "orientation", "benefits", "insurance", "salary", "payroll", "compensation",
+    "buddy", "probation", "policy", "guidelines", "balance", "profile",
+    "department", "employee", "manager", "hr",
     "abroad", "overseas", "relocation", "international", "telework",
 }
 
@@ -40,8 +42,11 @@ class ScopeClassifier:
     """Classifies user queries as within HR/IT helpdesk scope or out-of-scope."""
 
     @classmethod
-    def check_scope(cls, text: str) -> tuple[bool, str]:
+    def check_scope(cls, text: str, use_keywords: bool = True) -> tuple[bool, str]:
         """Determine if a query is within HR/IT scope.
+
+        When ``use_keywords`` is False (live LLM mode), only explicit deny
+        patterns are enforced as a pre-filter and the LLM router decides scope.
 
         Returns:
             (is_in_scope, refusal_reason)
@@ -51,20 +56,37 @@ class ScopeClassifier:
 
         lowered = text.lower()
 
-        # Check explicit out-of-scope patterns first
+        # Check explicit out-of-scope patterns first (always active)
         for pat in OUT_OF_SCOPE_PATTERNS:
             if pat.search(lowered):
                 return False, REFUSAL_SCOPE_MESSAGE
 
-        # Check if any in-scope HR/IT terminology is present
+        if not use_keywords:
+            return True, ""
+
+        # Offline keyword mode: check if any in-scope HR/IT terminology is present
         words = set(re.findall(r"\b[a-z]{2,}\b", lowered))
         if words.intersection(IN_SCOPE_KEYWORDS):
             return True, ""
 
-        # Check phrases
-        for phrase in ("time off", "work from home", "per diem", "help desk"):
+        # Match uppercase "IT" or explicit IT phrases (never bare lowercase "it")
+        if re.search(r"\bIT\b", text):
+            return True, ""
+
+        for phrase in (
+            "time off",
+            "work from home",
+            "per diem",
+            "help desk",
+            "wi-fi",
+            "it support",
+            "it helpdesk",
+            "it ticket",
+            "it policy",
+            "it admin",
+        ):
             if phrase in lowered:
                 return True, ""
 
-        # Default refusal if no HR/IT domain connection detected
+        # Default refusal in offline mode if no HR/IT domain connection detected
         return False, REFUSAL_SCOPE_MESSAGE

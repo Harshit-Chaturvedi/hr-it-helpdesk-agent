@@ -25,27 +25,43 @@ from src.helpdesk.mcp_server.server import (
 from src.helpdesk.mcp_server.server import (
     list_open_tickets as server_list_open_tickets,
 )
+from src.helpdesk.mcp_server.server import (
+    trusted_session,
+)
 
 
 async def call_tool_over_stdio(
     tool_name: str,
     arguments: dict[str, Any],
+    session: SessionContext | None = None,
     timeout: float = 10.0,
 ) -> str:
     """Execute an MCP tool call over standard I/O (stdio) subprocess."""
+    sub_env = dict(os.environ)
+    if session is not None:
+        sub_env["HELPDESK_SESSION_EMPLOYEE_ID"] = session.employee_id
+        sub_env["HELPDESK_SESSION_ROLE"] = session.role.value
+    else:
+        sub_env.pop("HELPDESK_SESSION_EMPLOYEE_ID", None)
+        sub_env.pop("HELPDESK_SESSION_ROLE", None)
+
+    safe_args = {
+        k: v for k, v in arguments.items() if k not in ("requester_id", "requester_role")
+    }
+
     server_params = StdioServerParameters(
         command=sys.executable,
         args=["-m", "src.helpdesk.mcp_server.server"],
-        env=dict(os.environ),
+        env=sub_env,
     )
 
     async with (
         stdio_client(server_params) as (read, write),
-        ClientSession(read, write) as session,
+        ClientSession(read, write) as mcp_session,
     ):
-        await asyncio.wait_for(session.initialize(), timeout=timeout)
+        await asyncio.wait_for(mcp_session.initialize(), timeout=timeout)
         res = await asyncio.wait_for(
-            session.call_tool(tool_name, arguments), timeout=timeout
+            mcp_session.call_tool(tool_name, safe_args), timeout=timeout
         )
         if res.content and hasattr(res.content[0], "text"):
             return str(res.content[0].text)
@@ -55,34 +71,36 @@ async def call_tool_over_stdio(
 def call_mcp_tool_sync(
     tool_name: str,
     arguments: dict[str, Any],
+    session: SessionContext | None = None,
     use_stdio: bool = False,
 ) -> str:
-    """Call an MCP tool synchronously either over stdio or via server dispatch."""
+    """Call an MCP tool synchronously either over stdio or via trusted session dispatch."""
+    safe_args = {
+        k: v for k, v in arguments.items() if k not in ("requester_id", "requester_role")
+    }
+
     if use_stdio:
         try:
-            return asyncio.run(call_tool_over_stdio(tool_name, arguments))
+            return asyncio.run(
+                call_tool_over_stdio(tool_name, safe_args, session=session)
+            )
         except Exception:
             # Fallback to direct server dispatch
             pass
 
-    if tool_name == "get_leave_balance":
-        return server_get_leave_balance(
-            employee_id=arguments.get("employee_id", ""),
-            requester_id=arguments.get("requester_id"),
-            requester_role=arguments.get("requester_role", "employee"),
-        )
-    if tool_name == "get_employee_profile":
-        return server_get_employee_profile(
-            employee_id=arguments.get("employee_id", ""),
-            requester_id=arguments.get("requester_id"),
-            requester_role=arguments.get("requester_role", "employee"),
-        )
-    if tool_name == "list_open_tickets":
-        return server_list_open_tickets(
-            employee_id=arguments.get("employee_id"),
-            requester_id=arguments.get("requester_id"),
-            requester_role=arguments.get("requester_role", "employee"),
-        )
+    with trusted_session(session):
+        if tool_name == "get_leave_balance":
+            return server_get_leave_balance(
+                employee_id=safe_args.get("employee_id", ""),
+            )
+        if tool_name == "get_employee_profile":
+            return server_get_employee_profile(
+                employee_id=safe_args.get("employee_id", ""),
+            )
+        if tool_name == "list_open_tickets":
+            return server_list_open_tickets(
+                employee_id=safe_args.get("employee_id"),
+            )
 
     return json.dumps({"error": f"Unknown tool: {tool_name}", "status": "not_found"})
 
@@ -110,37 +128,26 @@ class TicketsInput(BaseModel):
 
 def get_helpdesk_mcp_tools(session: SessionContext | None = None) -> list[BaseTool]:
     """Return LangChain BaseTool wrappers with verified session identity injection."""
-    req_id = session.employee_id if session else "E102"
-    req_role = session.role.value if session else "employee"
 
     def _leave_balance_tool(employee_id: str) -> str:
         return call_mcp_tool_sync(
             "get_leave_balance",
-            {
-                "employee_id": employee_id,
-                "requester_id": req_id,
-                "requester_role": req_role,
-            },
+            {"employee_id": employee_id},
+            session=session,
         )
 
     def _profile_tool(employee_id: str) -> str:
         return call_mcp_tool_sync(
             "get_employee_profile",
-            {
-                "employee_id": employee_id,
-                "requester_id": req_id,
-                "requester_role": req_role,
-            },
+            {"employee_id": employee_id},
+            session=session,
         )
 
     def _tickets_tool(employee_id: str | None = None) -> str:
         return call_mcp_tool_sync(
             "list_open_tickets",
-            {
-                "employee_id": employee_id,
-                "requester_id": req_id,
-                "requester_role": req_role,
-            },
+            {"employee_id": employee_id},
+            session=session,
         )
 
     tools: list[BaseTool] = [

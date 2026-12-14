@@ -43,8 +43,9 @@ class HelpdeskGuardrail(Guardrail):
                 triggered_rules=["prompt_injection_detector"],
             )
 
-        # 2. Scope check
-        in_scope, scope_msg = ScopeClassifier.check_scope(text)
+        # 2. Scope check (explicit deny pre-filter in LLM mode; keyword filter in offline mode)
+        use_keywords = self.injection_detector.llm_classifier is None
+        in_scope, scope_msg = ScopeClassifier.check_scope(text, use_keywords=use_keywords)
         if not in_scope:
             return GuardrailVerdict(
                 status=VerdictStatus.BLOCKED_SCOPE,

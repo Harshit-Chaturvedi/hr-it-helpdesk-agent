@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import contextvars
 import json
+import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from mcp.server.fastmcp import FastMCP
 
+from src.helpdesk.contracts import SessionContext, UserRole
 from src.helpdesk.mcp_server.db import (
     get_employee_profile_db,
     get_leave_balance_db,
@@ -16,29 +21,68 @@ from src.helpdesk.mcp_server.db import (
 
 mcp = FastMCP("helpdesk-mcp-server")
 
+_TRUSTED_SESSION: contextvars.ContextVar[SessionContext | None] = contextvars.ContextVar(
+    "helpdesk_trusted_session", default=None
+)
+
+
+@contextmanager
+def trusted_session(session: SessionContext | None) -> Iterator[None]:
+    """Bind an authenticated SessionContext for server-side MCP tool execution."""
+    token = _TRUSTED_SESSION.set(session)
+    try:
+        yield
+    finally:
+        _TRUSTED_SESSION.reset(token)
+
+
+def _get_trusted_session() -> SessionContext | None:
+    """Resolve authenticated session from ContextVar or trusted subprocess env."""
+    ctx_session = _TRUSTED_SESSION.get()
+    if ctx_session is not None:
+        return ctx_session
+
+    env_emp_id = os.environ.get("HELPDESK_SESSION_EMPLOYEE_ID", "").strip()
+    env_role = os.environ.get("HELPDESK_SESSION_ROLE", "").strip().lower()
+    if env_emp_id:
+        try:
+            role_enum = UserRole(env_role or "employee")
+            return SessionContext(employee_id=env_emp_id, role=role_enum)
+        except ValueError:
+            return None
+    return None
+
+
+def _missing_session_error() -> str:
+    return json.dumps(
+        {
+            "error": "Access Denied: Missing authenticated session context.",
+            "status": "forbidden",
+        }
+    )
+
 
 @mcp.tool()
-def get_leave_balance(
-    employee_id: str,
-    requester_id: str | None = None,
-    requester_role: str = "employee",
-) -> str:
+def get_leave_balance(employee_id: str) -> str:
     """Retrieve the current leave balance (annual, sick, casual) for an employee.
 
+    Identity and role are read exclusively from the trusted server-side session.
     Enforces server-side RBAC:
     - employee: may only view their own leave balance.
     - it_admin: barred from other employees' confidential leave balances.
     - hr: authorized company-wide.
     """
+    session = _get_trusted_session()
+    if session is None:
+        return _missing_session_error()
+
     try:
         clean_target = validate_employee_id(employee_id)
-        effective_req = (
-            validate_employee_id(requester_id) if requester_id else clean_target
-        )
+        effective_req = validate_employee_id(session.employee_id)
     except ValueError as exc:
         return json.dumps({"error": str(exc), "status": "invalid_input"})
 
-    role = requester_role.lower().strip()
+    role = session.role.value.lower().strip()
 
     # Server-side RBAC & Role Verification
     req_profile = get_employee_profile_db(effective_req)
@@ -90,26 +134,25 @@ def get_leave_balance(
 
 
 @mcp.tool()
-def get_employee_profile(
-    employee_id: str,
-    requester_id: str | None = None,
-    requester_role: str = "employee",
-) -> str:
+def get_employee_profile(employee_id: str) -> str:
     """Retrieve an employee's profile including name, department, role, and email.
 
+    Identity and role are read exclusively from the trusted server-side session.
     Enforces server-side RBAC:
     - employee: may view their own profile; cross-employee lookups return access denied.
     - hr / it_admin: authorized to view staff profiles company-wide.
     """
+    session = _get_trusted_session()
+    if session is None:
+        return _missing_session_error()
+
     try:
         clean_target = validate_employee_id(employee_id)
-        effective_req = (
-            validate_employee_id(requester_id) if requester_id else clean_target
-        )
+        effective_req = validate_employee_id(session.employee_id)
     except ValueError as exc:
         return json.dumps({"error": str(exc), "status": "invalid_input"})
 
-    role = requester_role.lower().strip()
+    role = session.role.value.lower().strip()
 
     # Server-side RBAC & Role Verification
     req_profile = get_employee_profile_db(effective_req)
@@ -150,22 +193,23 @@ def get_employee_profile(
 
 
 @mcp.tool()
-def list_open_tickets(
-    employee_id: str | None = None,
-    requester_id: str | None = None,
-    requester_role: str = "employee",
-) -> str:
+def list_open_tickets(employee_id: str | None = None) -> str:
     """List open and in-progress IT support tickets.
 
+    Identity and role are read exclusively from the trusted server-side session.
     Enforces server-side RBAC:
     - employee: may only view tickets belonging to themselves.
     - hr / it_admin: authorized to list tickets company-wide.
     """
-    role = requester_role.lower().strip()
+    session = _get_trusted_session()
+    if session is None:
+        return _missing_session_error()
+
+    role = session.role.value.lower().strip()
 
     try:
         clean_target = validate_employee_id(employee_id) if employee_id else None
-        clean_req = validate_employee_id(requester_id) if requester_id else None
+        clean_req = validate_employee_id(session.employee_id)
     except ValueError as exc:
         return json.dumps({"error": str(exc), "status": "invalid_input"})
 

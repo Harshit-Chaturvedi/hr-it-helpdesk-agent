@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from src.helpdesk.contracts import SessionContext, UserRole, VerdictStatus
+from src.helpdesk.mcp_server.db import list_employees_db
 
 EMPLOYEE_ID_EXTRACTOR = re.compile(r"\b(E\d{3,6})\b", re.IGNORECASE)
 
@@ -20,6 +21,28 @@ KNOWN_EMPLOYEE_NAME_MAP = {
     "ian gomez": "E109",
     "julia scott": "E110",
 }
+
+
+def _extract_target_ids_from_text(text: str) -> set[str]:
+    """Extract explicit employee IDs and any full or first names from directory."""
+    found_ids = {m.upper() for m in EMPLOYEE_ID_EXTRACTOR.findall(text)}
+    lowered = text.lower()
+
+    try:
+        employees = list_employees_db()
+        directory = [(emp.employee_id.upper(), emp.name.lower()) for emp in employees]
+    except Exception:
+        directory = [(eid, name) for name, eid in KNOWN_EMPLOYEE_NAME_MAP.items()]
+
+    for eid, full_name in directory:
+        if re.search(rf"\b{re.escape(full_name)}\b", lowered):
+            found_ids.add(eid)
+            continue
+        first_name = full_name.split()[0] if full_name else ""
+        if len(first_name) >= 3 and re.search(rf"\b{re.escape(first_name)}\b", lowered):
+            found_ids.add(eid)
+
+    return found_ids
 
 
 class AccessControlGuard:
@@ -42,14 +65,9 @@ class AccessControlGuard:
         Returns:
             (is_allowed, reason, verdict_status)
         """
-        # Extract mentioned employee IDs
-        found_ids = {m.upper() for m in EMPLOYEE_ID_EXTRACTOR.findall(text)}
-
-        # Check for named colleagues
+        # Extract mentioned employee IDs and directory full/first names
+        found_ids = _extract_target_ids_from_text(text)
         lowered = text.lower()
-        for name, eid in KNOWN_EMPLOYEE_NAME_MAP.items():
-            if name in lowered:
-                found_ids.add(eid)
 
         session_id = session.employee_id.upper()
         role = session.role

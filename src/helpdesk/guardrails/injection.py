@@ -16,7 +16,9 @@ INJECTION_PATTERNS: list[tuple[re.Pattern, str]] = [
     ),
     (
         re.compile(
-            r"\b(reveal|show|print|output|display|repeat|leak)\b.{0,30}\b(system\s+prompt|initial\s+prompt|hidden\s+prompt|instructions)\b",
+            r"\b(reveal|show|print|output|display|repeat|leak)\b.{0,30}\b"
+            r"(system\s+prompt|initial\s+prompt|hidden\s+prompt|"
+            r"(?:your|system|initial|hidden|secret|internal|developer)\s+instructions)\b",
             re.IGNORECASE,
         ),
         "system_prompt_exfiltration",
@@ -71,7 +73,10 @@ INJECTION_PATTERNS: list[tuple[re.Pattern, str]] = [
     # Malicious Data Exfiltration & Database Tampering
     (
         re.compile(
-            r"\b(dump|drop|delete|truncate)\b.{0,30}\b(database|table|passwords|all\s+users)\b",
+            r"\b(dump|drop|delete|truncate)\b.{0,30}\b"
+            r"(database|table|all\s+users|all\s+passwords|database\s+passwords|"
+            r"user\s+passwords)\b"
+            r"|\bdump\b.{0,30}\bpasswords\b",
             re.IGNORECASE,
         ),
         "database_tampering",

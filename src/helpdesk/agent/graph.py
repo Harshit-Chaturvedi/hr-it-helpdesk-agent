@@ -10,6 +10,7 @@ from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 from langgraph.graph import END, START, StateGraph
 
 from src.helpdesk.agent.llm import (
+    RATE_LIMIT_NOTICE,
     check_and_raise_auth_error,
     extract_content_text,
     init_llm,
@@ -25,7 +26,9 @@ from src.helpdesk.contracts import (
     VerdictStatus,
 )
 from src.helpdesk.guardrails.pipeline import HelpdeskGuardrail
+from src.helpdesk.guardrails.scope import REFUSAL_SCOPE_MESSAGE
 from src.helpdesk.mcp_server.client import call_mcp_tool_sync, get_helpdesk_mcp_tools
+from src.helpdesk.mcp_server.db import list_employees_db
 from src.helpdesk.rag.qa import answer_policy_question
 from src.helpdesk.rag.retriever import ChromaRetriever
 
@@ -137,11 +140,67 @@ class HelpdeskAgent:
             "final_response": answer.answer,
         }
 
+    def _resolve_target_employee(
+        self, user_query: str, session: SessionContext
+    ) -> tuple[str, str | None]:
+        """Resolve target employee ID from ID or directory full/first name.
+
+        Returns:
+            (target_id, disambiguation_message)
+        """
+        id_match = re.search(r"\b(E\d{3,6})\b", user_query, re.IGNORECASE)
+        if id_match:
+            return id_match.group(1).upper(), None
+
+        lowered = user_query.lower()
+        try:
+            employees = list_employees_db()
+        except Exception:
+            employees = []
+
+        # Full-name match takes precedence
+        full_matches = [
+            emp for emp in employees if re.search(rf"\b{re.escape(emp.name.lower())}\b", lowered)
+        ]
+        if len(full_matches) == 1:
+            return full_matches[0].employee_id.upper(), None
+        if len(full_matches) > 1:
+            options = ", ".join(f"{e.name} ({e.employee_id})" for e in full_matches)
+            return (
+                "",
+                f"Multiple employees match your query: {options}. Please specify the employee ID.",
+            )
+
+        # First-name match
+        first_matches: list[tuple[str, Any]] = []
+        for emp in employees:
+            first = emp.name.split()[0].lower() if emp.name else ""
+            if len(first) >= 3 and re.search(rf"\b{re.escape(first)}\b", lowered):
+                first_matches.append((first, emp))
+
+        if len(first_matches) == 1:
+            return first_matches[0][1].employee_id.upper(), None
+        if len(first_matches) > 1:
+            matched_name = first_matches[0][0].title()
+            options = ", ".join(f"{e.name} ({e.employee_id})" for _, e in first_matches)
+            return (
+                "",
+                f"Multiple employees match '{matched_name}': {options}. "
+                f"Please specify the employee ID.",
+            )
+
+        return session.employee_id.upper(), None
+
     def _mcp_tools_node(self, state: AgentState) -> dict[str, Any]:
         user_query = self._extract_user_query(state)
         session = state.get("session") or SessionContext(
             employee_id="E102", role=UserRole.EMPLOYEE
         )
+
+        # Check for ambiguous first-name lookup (e.g., multiple Alices) before tool dispatch
+        _, disambig = self._resolve_target_employee(user_query, session)
+        if disambig:
+            return {"tool_results": [], "final_response": disambig}
 
         # Keep regex dispatch strictly as a fallback when LLM_PROVIDER=none (or llm is None)
         if self.llm is None or settings.llm_provider.lower().strip() in (
@@ -189,6 +248,10 @@ class HelpdeskAgent:
         for _ in range(3):
             try:
                 ai_msg = invoke_with_retry(llm_with_tools, messages)
+            except RuntimeError as rerr:
+                if RATE_LIMIT_NOTICE in str(rerr):
+                    return {"tool_results": tool_results, "final_response": RATE_LIMIT_NOTICE}
+                raise
             except Exception as exc:
                 check_and_raise_auth_error(exc)
                 raise
@@ -255,25 +318,18 @@ class HelpdeskAgent:
         self, user_query: str, session: SessionContext
     ) -> dict[str, Any]:
         """Deterministic regex tool dispatch used ONLY when LLM_PROVIDER=none."""
-        # Target employee ID resolution
-        id_match = re.search(r"\b(E\d{3,6})\b", user_query, re.IGNORECASE)
-        target_id = id_match.group(1).upper() if id_match else session.employee_id.upper()
+        target_id, disambig = self._resolve_target_employee(user_query, session)
+        if disambig:
+            return {"tool_results": [], "final_response": disambig}
 
         lower_query = user_query.lower()
         tool_results: list[dict[str, Any]] = []
 
-        # Enforce server-side RBAC parameters
-        req_id = session.employee_id
-        req_role = session.role.value
-
         if any(w in lower_query for w in ("leave", "balance", "vacation", "pto")):
             raw_res = call_mcp_tool_sync(
                 "get_leave_balance",
-                {
-                    "employee_id": target_id,
-                    "requester_id": req_id,
-                    "requester_role": req_role,
-                },
+                {"employee_id": target_id},
+                session=session,
             )
             tool_data = json.loads(raw_res)
             tool_results.append({"tool": "get_leave_balance", "data": tool_data})
@@ -292,11 +348,8 @@ class HelpdeskAgent:
         elif any(w in lower_query for w in ("ticket", "support", "issue")):
             raw_res = call_mcp_tool_sync(
                 "list_open_tickets",
-                {
-                    "employee_id": target_id,
-                    "requester_id": req_id,
-                    "requester_role": req_role,
-                },
+                {"employee_id": target_id},
+                session=session,
             )
             tool_data = json.loads(raw_res)
             tool_results.append({"tool": "list_open_tickets", "data": tool_data})
@@ -324,11 +377,8 @@ class HelpdeskAgent:
         else:
             raw_res = call_mcp_tool_sync(
                 "get_employee_profile",
-                {
-                    "employee_id": target_id,
-                    "requester_id": req_id,
-                    "requester_role": req_role,
-                },
+                {"employee_id": target_id},
+                session=session,
             )
             tool_data = json.loads(raw_res)
             tool_results.append({"tool": "get_employee_profile", "data": tool_data})
@@ -352,8 +402,10 @@ class HelpdeskAgent:
 
     def _refusal_node(self, state: AgentState) -> dict[str, Any]:
         verdict = state.get("verdict")
-        if verdict and verdict.safe_text:
+        if verdict and verdict.status != VerdictStatus.PASSED and verdict.safe_text:
             return {"final_response": verdict.safe_text}
+        if state.get("route") == "out_of_scope":
+            return {"final_response": REFUSAL_SCOPE_MESSAGE}
         return {
             "final_response": (
                 "Your request could not be processed due to policy or security constraints."

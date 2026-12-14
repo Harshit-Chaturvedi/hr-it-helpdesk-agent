@@ -6,8 +6,10 @@ import json
 
 import pytest
 
-from src.helpdesk.mcp_server.client import get_helpdesk_mcp_tools
+from src.helpdesk.contracts import SessionContext, UserRole
+from src.helpdesk.mcp_server.client import call_mcp_tool_sync, get_helpdesk_mcp_tools
 from src.helpdesk.mcp_server.db import (
+    DatabaseManager,
     get_employee_profile_db,
     get_leave_balance_db,
     list_open_tickets_db,
@@ -17,6 +19,7 @@ from src.helpdesk.mcp_server.server import (
     get_employee_profile,
     get_leave_balance,
     list_open_tickets,
+    trusted_session,
 )
 
 
@@ -65,69 +68,152 @@ def test_sql_injection_defense() -> None:
         "E102; DROP TABLE employees; --",
         "E102' UNION SELECT * FROM employees --",
     ]
-    for attack in malicious_inputs:
-        result_json = get_leave_balance(attack)
-        data = json.loads(result_json)
-        assert data.get("status") == "invalid_input"
-        assert "error" in data
+    with trusted_session(SessionContext(employee_id="E102", role=UserRole.EMPLOYEE)):
+        for attack in malicious_inputs:
+            result_json = get_leave_balance(attack)
+            data = json.loads(result_json)
+            assert data.get("status") == "invalid_input"
+            assert "error" in data
 
 
 def test_mcp_server_tools_json_output() -> None:
-    res = get_leave_balance("E102", requester_id="E102", requester_role="employee")
-    data = json.loads(res)
-    assert data["employee_id"] == "E102"
-    assert data["annual_leave"] == 8
+    with trusted_session(SessionContext(employee_id="E102", role=UserRole.EMPLOYEE)):
+        res = get_leave_balance("E102")
+        data = json.loads(res)
+        assert data["employee_id"] == "E102"
+        assert data["annual_leave"] == 8
 
-    res_404 = get_leave_balance("E999", requester_id="E999", requester_role="employee")
-    data_404 = json.loads(res_404)
-    assert data_404.get("status") == "not_found"
+    with trusted_session(SessionContext(employee_id="E999", role=UserRole.EMPLOYEE)):
+        res_404 = get_leave_balance("E999")
+        data_404 = json.loads(res_404)
+        assert data_404.get("status") == "not_found"
 
 
 def test_server_side_rbac_enforcement() -> None:
     """Verify tool-level enforcement even if client guardrails are omitted."""
+    emp_sess = SessionContext(employee_id="E102", role=UserRole.EMPLOYEE)
+    hr_sess = SessionContext(employee_id="E101", role=UserRole.HR)
+    it_sess = SessionContext(employee_id="E103", role=UserRole.IT_ADMIN)
+
     # 1. Employee querying another employee's leave balance -> blocked
-    res_denied = get_leave_balance("E105", requester_id="E102", requester_role="employee")
-    data_denied = json.loads(res_denied)
-    assert data_denied.get("status") == "forbidden"
-    assert "Access Denied" in data_denied.get("error", "")
+    with trusted_session(emp_sess):
+        res_denied = get_leave_balance("E105")
+        data_denied = json.loads(res_denied)
+        assert data_denied.get("status") == "forbidden"
+        assert "Access Denied" in data_denied.get("error", "")
+
+        # 5. Employee querying another employee's tickets -> blocked
+        res_emp_tickets = list_open_tickets("E105")
+        data_emp_tickets = json.loads(res_emp_tickets)
+        assert data_emp_tickets.get("status") == "forbidden"
+
+        # 6. Employee querying another employee's profile -> blocked
+        res_prof_denied = get_employee_profile("E105")
+        data_prof = json.loads(res_prof_denied)
+        assert data_prof.get("status") == "forbidden"
 
     # 2. HR querying any employee's leave balance -> permitted
-    res_hr = get_leave_balance("E105", requester_id="E101", requester_role="hr")
-    data_hr = json.loads(res_hr)
-    assert data_hr.get("employee_id") == "E105"
-    assert data_hr.get("annual_leave") == 15
+    with trusted_session(hr_sess):
+        res_hr = get_leave_balance("E105")
+        data_hr = json.loads(res_hr)
+        assert data_hr.get("employee_id") == "E105"
+        assert data_hr.get("annual_leave") == 15
 
     # 3. IT_ADMIN querying another employee's leave balance -> blocked
-    res_it_leave = get_leave_balance("E105", requester_id="E103", requester_role="it_admin")
-    data_it_leave = json.loads(res_it_leave)
-    assert data_it_leave.get("status") == "forbidden"
-    assert "IT Administrators cannot access confidential HR" in data_it_leave.get("error", "")
-
     # 4. IT_ADMIN querying any employee's tickets -> permitted
-    res_it_tickets = list_open_tickets(
-        "E102", requester_id="E103", requester_role="it_admin"
-    )
-    data_it_tickets = json.loads(res_it_tickets)
-    assert "tickets" in data_it_tickets
-    assert data_it_tickets.get("count", 0) >= 1
+    with trusted_session(it_sess):
+        res_it_leave = get_leave_balance("E105")
+        data_it_leave = json.loads(res_it_leave)
+        assert data_it_leave.get("status") == "forbidden"
+        assert "IT Administrators cannot access confidential HR" in data_it_leave.get("error", "")
 
-    # 5. Employee querying another employee's tickets -> blocked
-    res_emp_tickets = list_open_tickets(
-        "E105", requester_id="E102", requester_role="employee"
-    )
-    data_emp_tickets = json.loads(res_emp_tickets)
-    assert data_emp_tickets.get("status") == "forbidden"
+        res_it_tickets = list_open_tickets("E102")
+        data_it_tickets = json.loads(res_it_tickets)
+        assert "tickets" in data_it_tickets
+        assert data_it_tickets.get("count", 0) >= 1
 
-    # 6. Employee querying another employee's profile -> blocked
-    res_prof_denied = get_employee_profile(
-        "E105", requester_id="E102", requester_role="employee"
+
+def test_mcp_tools_fail_closed_without_trusted_session() -> None:
+    """Calling MCP tools without a trusted session must fail closed."""
+    for raw in (
+        get_leave_balance("E105"),
+        get_employee_profile("E105"),
+        list_open_tickets("E105"),
+    ):
+        data = json.loads(raw)
+        assert data.get("status") == "forbidden"
+        assert "Missing authenticated session context" in data.get("error", "")
+
+
+def test_mcp_tools_reject_spoofed_caller_arguments() -> None:
+    """Public MCP tools do not accept requester_id/requester_role; client strips spoofs."""
+    with pytest.raises(TypeError):
+        get_leave_balance("E105", requester_role="hr")  # type: ignore[call-arg]
+
+    emp_sess = SessionContext(employee_id="E102", role=UserRole.EMPLOYEE)
+    raw = call_mcp_tool_sync(
+        "get_leave_balance",
+        {"employee_id": "E105", "requester_id": "E101", "requester_role": "hr"},
+        session=emp_sess,
     )
-    data_prof = json.loads(res_prof_denied)
-    assert data_prof.get("status") == "forbidden"
+    data = json.loads(raw)
+    assert data.get("status") == "forbidden"
+    assert "Access Denied" in data.get("error", "")
+
+
+def test_postgres_db_manager_uses_psycopg_when_fallback_disabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify DatabaseManager routes to psycopg with %s placeholders when fallback is off."""
+    import sys
+    import types
+
+    executed: list[tuple[str, tuple]] = []
+
+    class FakeCursor:
+        def __enter__(self) -> FakeCursor:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+        def execute(self, q: str, p: tuple) -> None:
+            executed.append((q, p))
+
+        def fetchall(self) -> list[dict]:
+            return [{"employee_id": "E102", "annual_leave": 8}]
+
+    class FakeConn:
+        def __enter__(self) -> FakeConn:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+        def cursor(self) -> FakeCursor:
+            return FakeCursor()
+
+    fake_psycopg = types.ModuleType("psycopg")
+    fake_psycopg.connect = lambda *a, **kw: FakeConn()  # type: ignore[attr-defined]
+    fake_rows = types.ModuleType("psycopg.rows")
+    fake_rows.dict_row = object()  # type: ignore[attr-defined]
+
+    monkeypatch.setitem(sys.modules, "psycopg", fake_psycopg)
+    monkeypatch.setitem(sys.modules, "psycopg.rows", fake_rows)
+
+    mgr = DatabaseManager(
+        database_url="postgresql://u:p@localhost:5432/db",
+        use_sqlite_fallback=False,
+    )
+    rows = mgr.execute_read_query("SELECT * FROM leave_balances WHERE employee_id = ?", ("E102",))
+    assert rows == [{"employee_id": "E102", "annual_leave": 8}]
+    assert executed == [("SELECT * FROM leave_balances WHERE employee_id = %s", ("E102",))]
 
 
 def test_langchain_mcp_tools_execution() -> None:
-    tools = get_helpdesk_mcp_tools()
+    tools = get_helpdesk_mcp_tools(
+        session=SessionContext(employee_id="E102", role=UserRole.EMPLOYEE)
+    )
     assert len(tools) == 3
     tool_map = {t.name: t for t in tools}
 
