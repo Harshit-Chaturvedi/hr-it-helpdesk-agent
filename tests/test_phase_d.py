@@ -14,7 +14,8 @@ from src.helpdesk.config import settings
 from src.helpdesk.contracts import UserRole
 from src.helpdesk.mcp_server.db import DatabaseManager
 from src.helpdesk.portal.app import create_portal_app
-from src.helpdesk.rag.ingest import ingest_company_policies
+from src.helpdesk.rag.ingest import ingest_company_policies, ingest_policies
+from src.helpdesk.rag.ingest import main as ingest_main
 from src.helpdesk.rag.retriever import ChromaRetriever
 
 ACME_SECRET = "acme-test-secret-at-least-32-bytes-long!"
@@ -49,6 +50,9 @@ def test_widget_js_is_safe_and_has_no_localstorage(tmp_path: Path) -> None:
     assert "sessionStorage" not in js
     assert "innerHTML" not in js
     assert "textContent" in js
+    assert "sessionGeneration" in js
+    assert "Invalid token response from server." in js
+    assert "Received an invalid response from the Helpdesk server." in js
 
 
 def test_cors_rejects_wildcard_and_enforces_per_company_origins(tmp_path: Path) -> None:
@@ -187,3 +191,60 @@ def test_nova_policies_differ_from_acme(tmp_path: Path) -> None:
     nova_pw = nova_ret.search("account lockout failed login attempts", top_k=2)
     assert any("five (5)" in c.text for c in acme_pw)
     assert any("three (3)" in c.text for c in nova_pw)
+
+
+def test_cors_exposes_retry_after_on_429(tmp_path: Path) -> None:
+    app = create_app(
+        agent=_DummyAgent(),  # type: ignore[arg-type]
+        company_secrets=SECRETS,
+        company_allowed_origins={"acme_robotics": ["http://localhost:8001"]},
+        audit_log_path=tmp_path / "audit.jsonl",
+        rate_limit_per_user=1,
+    )
+    client = TestClient(app)
+    token = mint_jwt_token(
+        company_id="acme_robotics",
+        employee_id="E102",
+        role="employee",
+        secret=ACME_SECRET,
+        issuer=settings.jwt_issuer,
+        audience=settings.jwt_audience,
+    )
+    headers = {"Authorization": f"Bearer {token}", "Origin": "http://localhost:8001"}
+    assert client.post("/chat", headers=headers, json={"query": "hi"}).status_code == 200
+    r2 = client.post("/chat", headers=headers, json={"query": "hi"})
+    assert r2.status_code == 429
+    assert "Retry-After" in r2.headers
+    assert "Retry-After" in r2.headers.get("access-control-expose-headers", "")
+
+
+def test_portal_layout_and_employee_dropdown_switch() -> None:
+    portal = create_portal_app(
+        api_url="http://localhost:8000",
+        company_secrets=SECRETS,
+        app_env="development",
+    )
+    html = TestClient(portal).get("/").text
+    assert 'personaSelect.addEventListener("change", activateSession)' in html
+    assert "calc(100vw - 440px)" in html
+
+
+def test_ingest_allow_empty_does_not_crash_when_no_policies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    empty_dir = tmp_path / "empty_policies"
+    chroma_dir = tmp_path / "chroma"
+    assert ingest_policies(empty_dir, chroma_dir) == 0
+
+    monkeypatch.setattr(
+        "sys.argv",
+        [
+            "ingest",
+            "--policies-dir",
+            str(empty_dir),
+            "--chroma-dir",
+            str(chroma_dir),
+            "--allow-empty",
+        ],
+    )
+    ingest_main()

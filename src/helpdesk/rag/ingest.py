@@ -79,9 +79,11 @@ def ingest_policies(
         return ingest_company_policies(clean_cid, target_dir, persist_dir=persist_dir)
 
     total = 0
+    if not base_dir.is_dir():
+        return 0
     # Each company has its own subdirectory: data/policies/<company_id>/*.md
     for sub in sorted(base_dir.iterdir()):
-        if sub.is_dir() and list(sub.glob("*.md")):
+        if sub.is_dir() and (list(sub.glob("*.md")) or list(sub.glob("*.txt"))):
             total += ingest_company_policies(sub.name, sub, persist_dir=persist_dir)
 
     return total
@@ -107,10 +109,18 @@ def main() -> None:
         default=settings.chroma_persist_dir,
         help="Path to ChromaDB persistence directory",
     )
+    parser.add_argument(
+        "--allow-empty",
+        action="store_true",
+        help="Exit 0 if no policy documents are found yet",
+    )
     args = parser.parse_args()
 
     total = ingest_policies(args.policies_dir, args.chroma_dir, company_id=args.company)
     if total == 0:
+        if args.allow_empty:
+            print("No policy documents found to index; continuing.")
+            return
         sys.exit(1)
 
 

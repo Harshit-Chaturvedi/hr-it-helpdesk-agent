@@ -15,6 +15,7 @@
   // Token is held strictly in JS memory (never persisted to browser web storage).
   let activeToken = null;
   let activePersonaLabel = "Not signed in";
+  let sessionGeneration = 0;
 
   const style = document.createElement("style");
   style.textContent = `
@@ -108,33 +109,53 @@
     return bubble;
   }
 
-  async function refreshToken() {
+  async function refreshToken(expectedGen) {
     if (!tokenUrl) {
-      return null;
+      return { ok: false, error: "Your session is not authenticated. Please sign in." };
     }
-    const resp = await fetch(tokenUrl, { method: "POST", headers: { "Content-Type": "application/json" } });
+    let resp;
+    try {
+      resp = await fetch(tokenUrl, { method: "POST", headers: { "Content-Type": "application/json" } });
+    } catch (_err) {
+      return { ok: false, error: "Unable to reach the token endpoint. Please try again." };
+    }
+    if (expectedGen !== undefined && expectedGen !== sessionGeneration) {
+      return { ok: false, stale: true };
+    }
     if (!resp.ok) {
-      return null;
+      return { ok: false, error: "Failed to obtain a session token (" + resp.status + ")." };
     }
-    const data = await resp.json();
+    let data;
+    try {
+      data = await resp.json();
+    } catch (_err) {
+      return { ok: false, error: "Invalid token response from server." };
+    }
+    if (expectedGen !== undefined && expectedGen !== sessionGeneration) {
+      return { ok: false, stale: true };
+    }
     if (data && data.token) {
       activeToken = data.token;
       if (data.label) {
         activePersonaLabel = data.label;
         headerSub.textContent = activePersonaLabel;
       }
-      return activeToken;
+      return { ok: true, token: activeToken };
     }
-    return null;
+    return { ok: false, error: "Token response did not include a valid token." };
   }
 
-  async function sendChat(query, retried) {
+  async function sendChat(query, retried, requestGen) {
+    const myGen = requestGen !== undefined ? requestGen : sessionGeneration;
     if (!activeToken) {
-      await refreshToken();
-    }
-    if (!activeToken) {
-      appendMessage("Your session is not authenticated. Please select a demo user or sign in.", "error");
-      return;
+      const tokRes = await refreshToken(myGen);
+      if (tokRes.stale || myGen !== sessionGeneration) {
+        return;
+      }
+      if (!tokRes.ok) {
+        appendMessage(tokRes.error || "Authentication failed.", "error");
+        return;
+      }
     }
 
     let resp;
@@ -148,17 +169,29 @@
         body: JSON.stringify({ query: query })
       });
     } catch (_err) {
+      if (myGen !== sessionGeneration) {
+        return;
+      }
       appendMessage("Unable to reach the Helpdesk server. Please check your connection and try again.", "error");
+      return;
+    }
+
+    if (myGen !== sessionGeneration) {
       return;
     }
 
     if (resp.status === 401) {
       if (!retried && tokenUrl) {
         activeToken = null;
-        const refreshed = await refreshToken();
-        if (refreshed) {
-          return sendChat(query, true);
+        const tokRes = await refreshToken(myGen);
+        if (tokRes.stale || myGen !== sessionGeneration) {
+          return;
         }
+        if (tokRes.ok) {
+          return sendChat(query, true, myGen);
+        }
+        appendMessage(tokRes.error || "Your session token expired.", "error");
+        return;
       }
       appendMessage("Your session token has expired or is invalid. Please refresh your session.", "error");
       return;
@@ -184,12 +217,27 @@
           detail = String(errData.detail);
         }
       } catch (_e) {}
+      if (myGen !== sessionGeneration) {
+        return;
+      }
       appendMessage(detail, "error");
       return;
     }
 
-    const data = await resp.json();
-    appendMessage(data.response || "", "bot");
+    let data;
+    try {
+      data = await resp.json();
+    } catch (_err) {
+      if (myGen !== sessionGeneration) {
+        return;
+      }
+      appendMessage("Received an invalid response from the Helpdesk server.", "error");
+      return;
+    }
+    if (myGen !== sessionGeneration) {
+      return;
+    }
+    appendMessage((data && data.response) || "", "bot");
   }
 
   launcher.addEventListener("click", function () {
@@ -213,7 +261,7 @@
     appendMessage(query, "user");
     sendBtn.disabled = true;
     try {
-      await sendChat(query, false);
+      await sendChat(query, false, sessionGeneration);
     } finally {
       sendBtn.disabled = false;
       input.focus();
@@ -222,11 +270,13 @@
 
   window.HelpdeskWidget = {
     setSession: function (token, label) {
+      sessionGeneration += 1;
       activeToken = token || null;
       activePersonaLabel = label || "Authenticated";
       headerSub.textContent = activePersonaLabel;
     },
     clearMessages: function () {
+      sessionGeneration += 1;
       messagesEl.textContent = "";
     },
     open: function () {

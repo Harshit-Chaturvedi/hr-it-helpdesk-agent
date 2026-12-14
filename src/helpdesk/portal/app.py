@@ -49,6 +49,9 @@ def _render_portal_html(api_url: str) -> str:
     .banner {{ background: #fef3c7; color: #92400e; border-bottom: 1px solid #fcd34d;
                padding: 10px 20px; font-size: 13px; font-weight: 600; text-align: center; }}
     .container {{ max-width: 820px; margin: 32px auto; padding: 0 20px; }}
+    @media (min-width: 900px) {{
+      .container {{ margin: 32px 0 32px 32px; max-width: calc(100vw - 440px); }}
+    }}
     .card {{ background: #fff; border: 1px solid #e2e8f0; border-radius: 14px;
              padding: 24px; box-shadow: 0 4px 16px rgba(15, 23, 42, 0.06); }}
     h1 {{ margin: 0 0 8px; font-size: 22px; }}
@@ -177,6 +180,7 @@ def _render_portal_html(api_url: str) -> str:
         populatePersonas();
         activateSession();
       }});
+      personaSelect.addEventListener("change", activateSession);
       switchBtn.addEventListener("click", activateSession);
 
       populatePersonas();

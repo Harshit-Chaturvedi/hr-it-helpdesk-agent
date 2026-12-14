@@ -19,8 +19,9 @@ if src_root.is_dir():
             if not dst_file.exists():
                 shutil.copy2(src_file, dst_file)
 PY
-
-    python -m src.helpdesk.rag.ingest
 fi
+
+# Always index available policies (do not fail if none exist yet in production)
+python -m src.helpdesk.rag.ingest --allow-empty
 
 exec uvicorn src.helpdesk.api.app:create_app --factory --host 0.0.0.0 --port 8000
