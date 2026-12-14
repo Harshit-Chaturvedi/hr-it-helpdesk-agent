@@ -1,0 +1,104 @@
+"""JWT authentication and session extraction for the FastAPI backend."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import jwt
+from fastapi import HTTPException, status
+
+from src.helpdesk.contracts import SessionContext, UserRole
+from src.helpdesk.mcp_server.db import validate_employee_id
+
+JWT_ALGORITHM = "HS256"
+
+
+def verify_jwt_token(
+    token: str,
+    *,
+    secret: str,
+    issuer: str,
+    audience: str,
+) -> SessionContext:
+    """Verify a signed, expiring HS256 JWT and return an authenticated SessionContext.
+
+    Rejects unsigned tokens (alg=none), wrong algorithms, expired tokens,
+    tampered signatures, wrong issuer/audience, and invalid employee_id/role claims.
+    """
+    if not token or not token.strip():
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing bearer token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    try:
+        payload: dict[str, Any] = jwt.decode(
+            token,
+            secret,
+            algorithms=[JWT_ALGORITHM],
+            issuer=issuer,
+            audience=audience,
+            options={
+                "require": ["exp", "sub", "role", "iss", "aud"],
+                "verify_exp": True,
+                "verify_iss": True,
+                "verify_aud": True,
+            },
+        )
+    except jwt.ExpiredSignatureError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Token has expired.",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from exc
+    except jwt.InvalidTokenError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=f"Invalid authentication token: {exc}",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from exc
+
+    sub = str(payload.get("sub", "")).strip()
+    role_raw = str(payload.get("role", "")).strip().lower()
+
+    try:
+        clean_emp_id = validate_employee_id(sub)
+        role_enum = UserRole(role_raw)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=f"Invalid token identity claims: {exc}",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from exc
+
+    return SessionContext(employee_id=clean_emp_id, role=role_enum)
+
+
+def mint_jwt_token(
+    *,
+    employee_id: str,
+    role: UserRole | str,
+    secret: str,
+    issuer: str,
+    audience: str,
+    expires_in_seconds: int = 3600,
+) -> str:
+    """Create a signed HS256 JWT for testing or local development."""
+    if not secret or not secret.strip():
+        raise ValueError("Signing secret must not be empty.")
+
+    clean_emp_id = validate_employee_id(employee_id)
+    role_enum = role if isinstance(role, UserRole) else UserRole(role.lower().strip())
+    now = datetime.now(UTC)
+
+    claims = {
+        "sub": clean_emp_id,
+        "role": role_enum.value,
+        "iss": issuer,
+        "aud": audience,
+        "iat": now,
+        "exp": now + timedelta(seconds=expires_in_seconds),
+    }
+    return jwt.encode(claims, secret, algorithm=JWT_ALGORITHM)

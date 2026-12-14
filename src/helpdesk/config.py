@@ -72,6 +72,11 @@ class Settings(BaseSettings):
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
     app_env: str = Field(default="development", alias="APP_ENV")
 
+    # FastAPI JWT Authentication
+    jwt_secret: str | None = Field(default=None, alias="JWT_SECRET")
+    jwt_issuer: str = Field(default="helpdesk-auth", alias="JWT_ISSUER")
+    jwt_audience: str = Field(default="helpdesk-api", alias="JWT_AUDIENCE")
+
     def get_active_api_key(self) -> str | None:
         """Resolve the active API key according to the configured LLM provider."""
         provider = self.llm_provider.lower().strip()
