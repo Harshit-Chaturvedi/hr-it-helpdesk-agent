@@ -158,3 +158,19 @@ class ChromaRetriever(Retriever):
 
         chunks.sort(key=lambda c: c.score, reverse=True)
         return chunks
+
+    def delete_by_source(self, source: str) -> None:
+        """Delete all chunks for a given source filename from the company's collection."""
+        if self.collection is None:
+            return
+        self.collection.delete(where={"source": source})
+
+    def delete_collection(self) -> bool:
+        """Delete this company's entire vector collection if it exists."""
+        try:
+            self.client.delete_collection(name=self.collection_name)
+            self.collection = None
+            return True
+        except Exception:
+            self.collection = None
+            return False

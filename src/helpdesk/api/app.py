@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI, Header, HTTPException, status
+from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -12,8 +13,13 @@ from src.helpdesk.agent.graph import HelpdeskAgent
 from src.helpdesk.agent.logging import logger
 from src.helpdesk.api.auth import verify_jwt_token
 from src.helpdesk.config import settings
-from src.helpdesk.contracts import SessionContext
+from src.helpdesk.contracts import SessionContext, UserRole
 from src.helpdesk.mcp_server.db import validate_company_id
+from src.helpdesk.rag.upload import (
+    MAX_POLICY_FILE_BYTES,
+    PolicyUploadError,
+    upload_and_index_policy,
+)
 
 MIN_JWT_SECRET_BYTES = 32
 
@@ -75,6 +81,8 @@ def create_app(
     company_secrets: dict[str, str] | None = None,
     jwt_issuer: str | None = None,
     jwt_audience: str | None = None,
+    policies_dir: Path | str | None = None,
+    chroma_persist_dir: Path | str | None = None,
 ) -> FastAPI:
     """Create and configure the multi-company FastAPI application."""
     resolved_secrets = _validate_company_secrets(
@@ -142,5 +150,31 @@ def create_app(
             employee_id=session.employee_id,
             role=session.role.value,
         )
+
+    @app.post("/policies/upload")
+    async def upload_policy(
+        file: UploadFile = File(...),
+        session: SessionContext = Depends(get_current_session),
+    ) -> dict[str, Any]:
+        if session.role != UserRole.HR:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only HR users may upload company policy documents.",
+            )
+
+        raw = await file.read(MAX_POLICY_FILE_BYTES + 1)
+        try:
+            result = await run_in_threadpool(
+                upload_and_index_policy,
+                company_id=session.company_id,
+                filename=file.filename,
+                raw_bytes=raw,
+                policies_dir=policies_dir,
+                persist_dir=chroma_persist_dir,
+            )
+        except PolicyUploadError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
+
+        return result
 
     return app
