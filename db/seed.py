@@ -458,12 +458,112 @@ def seed_sqlite(db_path: Path | str | None = None) -> None:
     print(f"Successfully seeded SQLite database at: {path}")
 
 
+def migrate_postgres_if_needed(database_url: str | None = None) -> bool:
+    """Migrate an old-schema PostgreSQL database to multi-company in one transaction.
+
+    Returns True if a migration was performed, or False if already migrated/fresh.
+    """
+    import psycopg
+
+    url = database_url or settings.database_url
+    with psycopg.connect(url, connect_timeout=3) as conn:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT column_name
+                FROM information_schema.columns
+                WHERE table_schema = 'public' AND table_name = 'employees'
+                """
+            )
+            cols = {row[0] for row in cur.fetchall()}
+            if not cols or "company_id" in cols:
+                return False
+
+        with conn.transaction(), conn.cursor() as cur:
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS companies (
+                    company_id VARCHAR(64) PRIMARY KEY,
+                    name VARCHAR(128) NOT NULL,
+                    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+                """
+            )
+            cur.executemany(
+                """
+                INSERT INTO companies (company_id, name, created_at)
+                VALUES (%s, %s, %s)
+                ON CONFLICT (company_id) DO NOTHING
+                """,
+                COMPANIES_SEED,
+            )
+
+            # Drop dependent FKs first
+            cur.execute(
+                "ALTER TABLE leave_balances "
+                "DROP CONSTRAINT IF EXISTS leave_balances_employee_id_fkey"
+            )
+            cur.execute(
+                "ALTER TABLE it_tickets DROP CONSTRAINT IF EXISTS it_tickets_employee_id_fkey"
+            )
+            cur.execute(
+                "ALTER TABLE employees DROP CONSTRAINT IF EXISTS employees_email_key"
+            )
+            cur.execute(
+                "ALTER TABLE employees DROP CONSTRAINT IF EXISTS employees_pkey"
+            )
+            cur.execute(
+                "ALTER TABLE leave_balances DROP CONSTRAINT IF EXISTS leave_balances_pkey"
+            )
+            cur.execute(
+                "ALTER TABLE it_tickets DROP CONSTRAINT IF EXISTS it_tickets_pkey"
+            )
+
+            # Add company_id backfilling legacy rows to acme_robotics
+            for tbl in ("employees", "leave_balances", "it_tickets"):
+                cur.execute(
+                    f"ALTER TABLE {tbl} ADD COLUMN company_id VARCHAR(64) "
+                    "NOT NULL DEFAULT 'acme_robotics'"
+                )
+                cur.execute(f"ALTER TABLE {tbl} ALTER COLUMN company_id DROP DEFAULT")
+
+            cur.execute(
+                "ALTER TABLE employees ADD PRIMARY KEY (company_id, employee_id)"
+            )
+            cur.execute(
+                "ALTER TABLE employees ADD CONSTRAINT employees_company_email_key "
+                "UNIQUE (company_id, email)"
+            )
+            cur.execute(
+                "ALTER TABLE employees ADD CONSTRAINT employees_company_id_fkey "
+                "FOREIGN KEY (company_id) REFERENCES companies(company_id) ON DELETE CASCADE"
+            )
+            cur.execute(
+                "ALTER TABLE leave_balances ADD PRIMARY KEY (company_id, employee_id)"
+            )
+            cur.execute(
+                "ALTER TABLE leave_balances ADD CONSTRAINT leave_balances_company_emp_fkey "
+                "FOREIGN KEY (company_id, employee_id) "
+                "REFERENCES employees(company_id, employee_id) ON DELETE CASCADE"
+            )
+            cur.execute(
+                "ALTER TABLE it_tickets ADD PRIMARY KEY (company_id, ticket_id)"
+            )
+            cur.execute(
+                "ALTER TABLE it_tickets ADD CONSTRAINT it_tickets_company_emp_fkey "
+                "FOREIGN KEY (company_id, employee_id) "
+                "REFERENCES employees(company_id, employee_id) ON DELETE CASCADE"
+            )
+        return True
+
+
 def seed_postgres(database_url: str | None = None) -> bool:
     """Attempt to seed PostgreSQL instance if reachable."""
     url = database_url or settings.database_url
     try:
         import psycopg
 
+        migrate_postgres_if_needed(url)
         with psycopg.connect(url, connect_timeout=3) as conn:
             with conn.cursor() as cur:
                 cur.executemany(

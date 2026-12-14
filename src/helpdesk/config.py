@@ -43,6 +43,11 @@ class Settings(BaseSettings):
         alias="DATABASE_URL",
         description="PostgreSQL connection URL",
     )
+    test_database_url: str | None = Field(
+        default=None,
+        alias="TEST_DATABASE_URL",
+        description="Separate PostgreSQL connection URL for integration tests",
+    )
     use_sqlite_fallback: bool = Field(
         default=True,
         alias="USE_SQLITE_FALLBACK",

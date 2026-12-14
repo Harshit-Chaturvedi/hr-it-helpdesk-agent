@@ -102,17 +102,3 @@ INSERT INTO it_tickets (company_id, ticket_id, employee_id, issue_type, status, 
     ('nova_foods', 'TCK-2001', 'E102', 'Hardware', 'OPEN', 'HIGH', 'Cold-storage scanner tablet fails to sync inventory.', '2026-11-19 08:00:00'),
     ('nova_foods', 'TCK-2002', 'E105', 'Access Management', 'OPEN', 'MEDIUM', 'Need access to Nova Foods HACCP compliance portal.', '2026-11-20 09:30:00')
 ON CONFLICT (company_id, ticket_id) DO NOTHING;
-
--- 6. Least-Privilege Read-Only Role (for MCP server)
-DO $$
-BEGIN
-    IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'helpdesk_reader') THEN
-        CREATE ROLE helpdesk_reader WITH LOGIN PASSWORD 'reader_pass_secure';
-    END IF;
-END
-$$;
-
-GRANT CONNECT ON DATABASE helpdesk_db TO helpdesk_reader;
-GRANT USAGE ON SCHEMA public TO helpdesk_reader;
-GRANT SELECT ON companies, employees, leave_balances, it_tickets TO helpdesk_reader;
-REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON companies, employees, leave_balances, it_tickets FROM helpdesk_reader;
