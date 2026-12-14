@@ -17,6 +17,7 @@ from src.helpdesk.agent.llm import (
     invoke_with_retry,
     llm_route_query,
 )
+from src.helpdesk.agent.logging import logger
 from src.helpdesk.agent.state import AgentState
 from src.helpdesk.config import settings
 from src.helpdesk.contracts import (
@@ -28,13 +29,17 @@ from src.helpdesk.contracts import (
 from src.helpdesk.guardrails.pipeline import HelpdeskGuardrail
 from src.helpdesk.guardrails.scope import REFUSAL_SCOPE_MESSAGE
 from src.helpdesk.mcp_server.client import call_mcp_tool_sync, get_helpdesk_mcp_tools
-from src.helpdesk.mcp_server.db import list_employees_db
+from src.helpdesk.mcp_server.db import (
+    list_employees_db,
+    validate_company_id,
+    validate_employee_id,
+)
 from src.helpdesk.rag.qa import answer_policy_question
 from src.helpdesk.rag.retriever import ChromaRetriever
 
 
 class HelpdeskAgent:
-    """Enterprise Helpdesk AI Agent orchestrating Guardrails, RAG, and MCP tools."""
+    """Multi-tenant Helpdesk AI Agent orchestrating Guardrails, RAG, and MCP tools."""
 
     def __init__(
         self,
@@ -42,11 +47,30 @@ class HelpdeskAgent:
         guardrail: HelpdeskGuardrail | None = None,
         llm: Any = None,
     ) -> None:
-        self.retriever = retriever or ChromaRetriever()
+        self._injected_retriever = retriever
+        self._retrievers: dict[str, Retriever] = {}
         self.llm = llm if llm is not None else init_llm()
         self.guardrail = guardrail or HelpdeskGuardrail(llm_classifier=self.llm)
         self.workflow = self._build_graph()
         self.app = self.workflow.compile()
+
+    def _get_retriever(self, company_id: str) -> Retriever:
+        if self._injected_retriever is not None:
+            return self._injected_retriever
+        clean_cid = validate_company_id(company_id)
+        if clean_cid not in self._retrievers:
+            self._retrievers[clean_cid] = ChromaRetriever(company_id=clean_cid)
+        return self._retrievers[clean_cid]
+
+    def _require_session(self, state: AgentState) -> SessionContext:
+        session = state.get("session")
+        if session is None or not session.company_id or not session.employee_id:
+            raise ValueError(
+                "Authenticated SessionContext with company_id and employee_id is required."
+            )
+        validate_company_id(session.company_id)
+        validate_employee_id(session.employee_id)
+        return session
 
     def _build_graph(self) -> StateGraph:
         workflow = StateGraph(AgentState)
@@ -93,9 +117,8 @@ class HelpdeskAgent:
     # -----------------------------------------------------------------------
     def _input_guard_node(self, state: AgentState) -> dict[str, Any]:
         user_query = self._extract_user_query(state)
-        session = state.get("session") or SessionContext(
-            employee_id="E102", role=UserRole.EMPLOYEE
-        )
+        session = self._require_session(state)
+        logger.info("[company=%s] Processing request", session.company_id)
 
         # Input guardrail strictly precedes any LLM invocation or routing
         verdict = self.guardrail.check_input(user_query, session)
@@ -119,9 +142,7 @@ class HelpdeskAgent:
 
     def _router_node(self, state: AgentState) -> dict[str, Any]:
         user_query = self._extract_user_query(state)
-        session = state.get("session") or SessionContext(
-            employee_id="E102", role=UserRole.EMPLOYEE
-        )
+        session = self._require_session(state)
 
         # Uses LLM for routing with deterministic rule fallback
         chosen_route = llm_route_query(user_query, session, llm=self.llm)
@@ -135,7 +156,9 @@ class HelpdeskAgent:
 
     def _rag_policy_node(self, state: AgentState) -> dict[str, Any]:
         user_query = self._extract_user_query(state)
-        answer = answer_policy_question(user_query, self.retriever, llm=self.llm)
+        session = self._require_session(state)
+        retriever = self._get_retriever(session.company_id)
+        answer = answer_policy_question(user_query, retriever, llm=self.llm)
         return {
             "final_response": answer.answer,
         }
@@ -154,7 +177,7 @@ class HelpdeskAgent:
 
         lowered = user_query.lower()
         try:
-            employees = list_employees_db()
+            employees = list_employees_db(company_id=session.company_id)
         except Exception:
             employees = []
 
@@ -193,9 +216,7 @@ class HelpdeskAgent:
 
     def _mcp_tools_node(self, state: AgentState) -> dict[str, Any]:
         user_query = self._extract_user_query(state)
-        session = state.get("session") or SessionContext(
-            employee_id="E102", role=UserRole.EMPLOYEE
-        )
+        session = self._require_session(state)
 
         # Check for ambiguous first-name lookup (e.g., multiple Alices) before tool dispatch
         resolved_id, disambig = self._resolve_target_employee(user_query, session)
@@ -361,15 +382,13 @@ class HelpdeskAgent:
                 )
 
         elif any(w in lower_query for w in ("ticket", "support", "issue")):
-            ticket_target = (
-                None
-                if (
-                    resolved_id is None
-                    and session.role in (UserRole.HR, UserRole.IT_ADMIN)
-                    and any(w in lower_query for w in ("all", "company", "everyone", "open"))
-                )
-                else target_id
+            is_company_wide = (
+                resolved_id is None
+                and session.role in (UserRole.HR, UserRole.IT_ADMIN)
+                and "my" not in lower_query
+                and any(w in lower_query for w in ("all", "company", "everyone", "team", "staff"))
             )
+            ticket_target = None if is_company_wide else target_id
             raw_res = call_mcp_tool_sync(
                 "list_open_tickets",
                 {"employee_id": ticket_target},
@@ -439,9 +458,7 @@ class HelpdeskAgent:
 
     def _output_guard_node(self, state: AgentState) -> dict[str, Any]:
         raw_output = state.get("final_response", "")
-        session = state.get("session") or SessionContext(
-            employee_id="E102", role=UserRole.EMPLOYEE
-        )
+        session = self._require_session(state)
 
         # Output guardrail strictly runs on all responses (scrubs PII and unauthorized secrets)
         sanitized_output = self.guardrail.sanitize_output(raw_output, session)
@@ -461,11 +478,15 @@ class HelpdeskAgent:
     def ask(
         self,
         query: str,
-        employee_id: str = "E102",
+        *,
+        company_id: str,
+        employee_id: str,
         role: UserRole = UserRole.EMPLOYEE,
     ) -> str:
-        """Convenience method to execute a single turn query through the graph."""
-        session = SessionContext(employee_id=employee_id, role=role)
+        """Execute a single turn query through the graph for an authenticated session."""
+        clean_cid = validate_company_id(company_id)
+        clean_emp = validate_employee_id(employee_id)
+        session = SessionContext(company_id=clean_cid, employee_id=clean_emp, role=role)
         state_input: AgentState = {
             "messages": [{"role": "user", "content": query}],
             "session": session,

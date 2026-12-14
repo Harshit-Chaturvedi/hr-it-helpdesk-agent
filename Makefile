@@ -21,7 +21,7 @@ ingest:
 	$(PYTHON) -m src.helpdesk.rag.ingest
 
 run:
-	$(PYTHON) cli.py --user E102 --role employee
+	$(PYTHON) cli.py --company acme_robotics --user E102 --role employee
 
 test:
 	pytest -v

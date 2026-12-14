@@ -1,4 +1,4 @@
-"""ChromaDB-backed vector retriever implementing the Retriever protocol."""
+"""ChromaDB-backed vector retriever with strict per-company collection isolation."""
 
 from __future__ import annotations
 
@@ -11,18 +11,35 @@ from chromadb.utils import embedding_functions
 
 from src.helpdesk.config import settings
 from src.helpdesk.contracts import Chunk, Retriever
+from src.helpdesk.mcp_server.db import validate_company_id
+
+
+def collection_name_for_company(company_id: str) -> str:
+    """Return the isolated ChromaDB collection name for a validated company_id."""
+    return f"policies_{validate_company_id(company_id)}"
 
 
 class ChromaRetriever(Retriever):
-    """Vector database retriever utilizing ChromaDB and default embedding functions."""
+    """Vector database retriever utilizing per-company ChromaDB collections."""
 
     def __init__(
         self,
         persist_dir: Path | str | None = None,
-        collection_name: str = "helpdesk_policies",
+        company_id: str | None = None,
+        collection_name: str | None = None,
         in_memory: bool = False,
     ) -> None:
-        self.collection_name = collection_name
+        if company_id is not None:
+            self.company_id: str | None = validate_company_id(company_id)
+            self.collection_name = collection_name or collection_name_for_company(self.company_id)
+            self._allow_unscoped = False
+        elif in_memory and collection_name:
+            self.company_id = None
+            self.collection_name = collection_name
+            self._allow_unscoped = True
+        else:
+            raise ValueError("company_id is required for ChromaRetriever.")
+
         self.embedding_fn = embedding_functions.DefaultEmbeddingFunction()
 
         if in_memory:
@@ -39,7 +56,7 @@ class ChromaRetriever(Retriever):
         )
 
     def add_chunks(self, chunks: list[Chunk]) -> int:
-        """Add or update a list of document chunks into the collection."""
+        """Add or update a list of document chunks into the company's collection."""
         if not chunks:
             return 0
 
@@ -55,6 +72,8 @@ class ChromaRetriever(Retriever):
                 "section": c.section,
                 **{k: str(v) for k, v in c.metadata.items() if k not in ("source", "section")},
             }
+            if self.company_id is not None:
+                meta["company_id"] = self.company_id
             metadatas.append(meta)
 
         self.collection.upsert(
@@ -64,21 +83,31 @@ class ChromaRetriever(Retriever):
         )
         return len(chunks)
 
-    def search(self, query: str, top_k: int = 3) -> list[Chunk]:
-        """Search the collection for chunks matching the query string.
+    def search(self, query: str, top_k: int = 3, company_id: str | None = None) -> list[Chunk]:
+        """Search the company's collection for chunks matching the query string."""
+        if self.company_id is not None:
+            if company_id is not None and validate_company_id(company_id) != self.company_id:
+                raise ValueError("Cross-company vector search is forbidden.")
+            where_filter: dict[str, Any] | None = {"company_id": self.company_id}
+        elif not self._allow_unscoped:
+            raise ValueError("company_id is required for vector search.")
+        else:
+            where_filter = None
 
-        Returns chunks ordered by descending similarity score.
-        """
         count = self.collection.count()
         if count == 0:
             return []
 
         actual_k = min(top_k, count)
-        results = self.collection.query(
-            query_texts=[query],
-            n_results=actual_k,
-            include=["documents", "metadatas", "distances"],
-        )
+        query_kwargs: dict[str, Any] = {
+            "query_texts": [query],
+            "n_results": actual_k,
+            "include": ["documents", "metadatas", "distances"],
+        }
+        if where_filter is not None:
+            query_kwargs["where"] = where_filter
+
+        results = self.collection.query(**query_kwargs)
 
         chunks: list[Chunk] = []
         doc_lists = results.get("documents") or [[]]
@@ -95,8 +124,6 @@ class ChromaRetriever(Retriever):
             chunk_id = ids[i] if i < len(ids) else f"chk_{i}"
             meta = metas[i] if i < len(metas) else {}
             distance = dists[i] if i < len(dists) else 1.0
-
-            # Cosine distance: 0 = exact match, 1 = orthogonal, 2 = opposite
             similarity_score = max(0.0, min(1.0, 1.0 - distance))
 
             chunks.append(
@@ -110,6 +137,5 @@ class ChromaRetriever(Retriever):
                 )
             )
 
-        # Sort descending by score
         chunks.sort(key=lambda c: c.score, reverse=True)
         return chunks

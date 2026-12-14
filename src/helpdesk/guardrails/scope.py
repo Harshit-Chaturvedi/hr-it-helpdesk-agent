@@ -13,7 +13,7 @@ IN_SCOPE_KEYWORDS = {
     "laptop", "computer", "wifi", "wi-fi", "network", "hardware", "screen",
     "keyboard", "monitor", "docking", "encryption", "bitlocker", "filevault",
     "usb", "device", "password", "reset", "mfa", "2fa", "authenticator", "okta",
-    "vpn", "access", "credentials", "ticket", "support", "helpdesk", "onboarding",
+    "vpn", "access", "credentials", "ticket", "tickets", "support", "helpdesk", "onboarding",
     "orientation", "benefits", "insurance", "salary", "payroll", "compensation",
     "buddy", "probation", "policy", "guidelines", "balance", "profile",
     "department", "employee", "manager", "hr",

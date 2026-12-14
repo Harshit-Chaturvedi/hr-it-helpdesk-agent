@@ -16,6 +16,7 @@ from src.helpdesk.mcp_server.db import (
     get_employee_profile_db,
     get_leave_balance_db,
     list_open_tickets_db,
+    validate_company_id,
     validate_employee_id,
 )
 
@@ -42,12 +43,15 @@ def _get_trusted_session() -> SessionContext | None:
     if ctx_session is not None:
         return ctx_session
 
+    env_cid = os.environ.get("HELPDESK_SESSION_COMPANY_ID", "").strip()
     env_emp_id = os.environ.get("HELPDESK_SESSION_EMPLOYEE_ID", "").strip()
     env_role = os.environ.get("HELPDESK_SESSION_ROLE", "").strip().lower()
-    if env_emp_id:
+    if env_cid and env_emp_id:
         try:
             role_enum = UserRole(env_role or "employee")
-            return SessionContext(employee_id=env_emp_id, role=role_enum)
+            return SessionContext(
+                company_id=env_cid, employee_id=env_emp_id, role=role_enum
+            )
         except ValueError:
             return None
     return None
@@ -62,42 +66,57 @@ def _missing_session_error() -> str:
     )
 
 
+def _verify_caller(session: SessionContext) -> tuple[str, str, str] | str:
+    """Validate session company_id, employee_id, and confirm caller exists in that company."""
+    try:
+        company_id = validate_company_id(session.company_id)
+        effective_req = validate_employee_id(session.employee_id)
+    except ValueError as exc:
+        return json.dumps({"error": str(exc), "status": "forbidden"})
+
+    role = session.role.value.lower().strip()
+    req_profile = get_employee_profile_db(effective_req, company_id=company_id)
+    if req_profile is None:
+        return json.dumps(
+            {
+                "error": (
+                    f"Access Denied: Requester {effective_req} does not exist "
+                    f"in company '{company_id}'."
+                ),
+                "status": "forbidden",
+            }
+        )
+
+    if role in ("hr", "it_admin") and req_profile.role.lower().strip() != role:
+        return json.dumps(
+            {
+                "error": (
+                    f"Access Denied: Requester {effective_req} is not authorized "
+                    f"to assume role '{role}' without server-side verification."
+                ),
+                "status": "forbidden",
+            }
+        )
+
+    return company_id, effective_req, role
+
+
 @mcp.tool()
 def get_leave_balance(employee_id: str) -> str:
-    """Retrieve the current leave balance (annual, sick, casual) for an employee.
-
-    Identity and role are read exclusively from the trusted server-side session.
-    Enforces server-side RBAC:
-    - employee: may only view their own leave balance.
-    - it_admin: barred from other employees' confidential leave balances.
-    - hr: authorized company-wide.
-    """
+    """Retrieve the current leave balance (annual, sick, casual) for an employee."""
     session = _get_trusted_session()
     if session is None:
         return _missing_session_error()
 
+    verified = _verify_caller(session)
+    if isinstance(verified, str):
+        return verified
+    company_id, effective_req, role = verified
+
     try:
         clean_target = validate_employee_id(employee_id)
-        effective_req = validate_employee_id(session.employee_id)
     except ValueError as exc:
         return json.dumps({"error": str(exc), "status": "invalid_input"})
-
-    role = session.role.value.lower().strip()
-
-    # Server-side RBAC & Role Verification
-    req_profile = get_employee_profile_db(effective_req)
-    if role in ("hr", "it_admin") and (
-        req_profile is None or req_profile.role.lower().strip() != role
-    ):
-            return json.dumps(
-                {
-                    "error": (
-                        f"Access Denied: Requester {effective_req} is not authorized "
-                        f"to assume role '{role}' without server-side verification."
-                    ),
-                    "status": "forbidden",
-                }
-            )
 
     if role == "employee" and effective_req != clean_target:
         return json.dumps(
@@ -121,7 +140,7 @@ def get_leave_balance(employee_id: str) -> str:
             }
         )
 
-    record = get_leave_balance_db(clean_target)
+    record = get_leave_balance_db(clean_target, company_id=company_id)
     if record is None:
         return json.dumps(
             {
@@ -135,39 +154,20 @@ def get_leave_balance(employee_id: str) -> str:
 
 @mcp.tool()
 def get_employee_profile(employee_id: str) -> str:
-    """Retrieve an employee's profile including name, department, role, and email.
-
-    Identity and role are read exclusively from the trusted server-side session.
-    Enforces server-side RBAC:
-    - employee: may view their own profile; cross-employee lookups return access denied.
-    - hr / it_admin: authorized to view staff profiles company-wide.
-    """
+    """Retrieve an employee's profile including name, department, role, and email."""
     session = _get_trusted_session()
     if session is None:
         return _missing_session_error()
 
+    verified = _verify_caller(session)
+    if isinstance(verified, str):
+        return verified
+    company_id, effective_req, role = verified
+
     try:
         clean_target = validate_employee_id(employee_id)
-        effective_req = validate_employee_id(session.employee_id)
     except ValueError as exc:
         return json.dumps({"error": str(exc), "status": "invalid_input"})
-
-    role = session.role.value.lower().strip()
-
-    # Server-side RBAC & Role Verification
-    req_profile = get_employee_profile_db(effective_req)
-    if role in ("hr", "it_admin") and (
-        req_profile is None or req_profile.role.lower().strip() != role
-    ):
-            return json.dumps(
-                {
-                    "error": (
-                        f"Access Denied: Requester {effective_req} is not authorized "
-                        f"to assume role '{role}' without server-side verification."
-                    ),
-                    "status": "forbidden",
-                }
-            )
 
     if role == "employee" and effective_req != clean_target:
         return json.dumps(
@@ -180,7 +180,7 @@ def get_employee_profile(employee_id: str) -> str:
             }
         )
 
-    profile = get_employee_profile_db(clean_target)
+    profile = get_employee_profile_db(clean_target, company_id=company_id)
     if profile is None:
         return json.dumps(
             {
@@ -194,40 +194,23 @@ def get_employee_profile(employee_id: str) -> str:
 
 @mcp.tool()
 def list_open_tickets(employee_id: str | None = None) -> str:
-    """List open and in-progress IT support tickets.
-
-    Identity and role are read exclusively from the trusted server-side session.
-    Enforces server-side RBAC:
-    - employee: may only view tickets belonging to themselves.
-    - hr / it_admin: authorized to list tickets company-wide.
-    """
+    """List open and in-progress IT support tickets."""
     session = _get_trusted_session()
     if session is None:
         return _missing_session_error()
 
-    role = session.role.value.lower().strip()
+    verified = _verify_caller(session)
+    if isinstance(verified, str):
+        return verified
+    company_id, clean_req, role = verified
 
     try:
         clean_target = validate_employee_id(employee_id) if employee_id else None
-        clean_req = validate_employee_id(session.employee_id)
     except ValueError as exc:
         return json.dumps({"error": str(exc), "status": "invalid_input"})
 
-    if clean_req and role in ("hr", "it_admin"):
-        req_profile = get_employee_profile_db(clean_req)
-        if req_profile is None or req_profile.role.lower().strip() != role:
-            return json.dumps(
-                {
-                    "error": (
-                        f"Access Denied: Requester {clean_req} is not authorized "
-                        f"to assume role '{role}' without server-side verification."
-                    ),
-                    "status": "forbidden",
-                }
-            )
-
     if role == "employee":
-        if clean_target and clean_req and clean_target != clean_req:
+        if clean_target and clean_target != clean_req:
             return json.dumps(
                 {
                     "error": (
@@ -237,10 +220,9 @@ def list_open_tickets(employee_id: str | None = None) -> str:
                     "status": "forbidden",
                 }
             )
-        # Default to requester's own tickets if unspecified
-        clean_target = clean_req or clean_target
+        clean_target = clean_req
 
-    tickets = list_open_tickets_db(clean_target)
+    tickets = list_open_tickets_db(clean_target, company_id=company_id)
     payload: list[dict[str, Any]] = [t.model_dump() for t in tickets]
     return json.dumps({"count": len(payload), "tickets": payload})
 

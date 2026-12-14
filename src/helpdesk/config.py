@@ -1,5 +1,8 @@
 """Configuration settings for Helpdesk AI Agent using pydantic-settings."""
 
+from __future__ import annotations
+
+import json
 from pathlib import Path
 
 from pydantic import Field
@@ -74,8 +77,20 @@ class Settings(BaseSettings):
 
     # FastAPI JWT Authentication
     jwt_secret: str | None = Field(default=None, alias="JWT_SECRET")
+    company_jwt_secrets: str | None = Field(default=None, alias="COMPANY_JWT_SECRETS")
     jwt_issuer: str = Field(default="helpdesk-auth", alias="JWT_ISSUER")
     jwt_audience: str = Field(default="helpdesk-api", alias="JWT_AUDIENCE")
+
+    def get_company_jwt_secrets(self) -> dict[str, str]:
+        """Parse per-company JWT signing secrets from COMPANY_JWT_SECRETS JSON."""
+        if not self.company_jwt_secrets or not self.company_jwt_secrets.strip():
+            return {}
+        data = json.loads(self.company_jwt_secrets)
+        if not isinstance(data, dict):
+            raise ValueError(
+                "COMPANY_JWT_SECRETS must be a JSON object mapping company_id to secret."
+            )
+        return {str(k).strip().lower(): str(v).strip() for k, v in data.items()}
 
     def get_active_api_key(self) -> str | None:
         """Resolve the active API key according to the configured LLM provider."""

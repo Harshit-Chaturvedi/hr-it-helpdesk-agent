@@ -9,32 +9,16 @@ from src.helpdesk.mcp_server.db import list_employees_db
 
 EMPLOYEE_ID_EXTRACTOR = re.compile(r"\b(E\d{3,6})\b", re.IGNORECASE)
 
-KNOWN_EMPLOYEE_NAME_MAP = {
-    "alice walker": "E101",
-    "bob martin": "E102",
-    "charlie davis": "E103",
-    "diana patel": "E104",
-    "evan wright": "E105",
-    "fiona zhang": "E106",
-    "george clark": "E107",
-    "hannah lewis": "E108",
-    "ian gomez": "E109",
-    "julia scott": "E110",
-}
 
-
-def _extract_target_ids_from_text(text: str) -> set[str]:
-    """Extract explicit employee IDs and any full or first names from directory."""
+def _extract_target_ids_from_text(text: str, *, company_id: str) -> set[str]:
+    """Extract explicit employee IDs and any full or first names from the company's directory."""
     found_ids = {m.upper() for m in EMPLOYEE_ID_EXTRACTOR.findall(text)}
     lowered = text.lower()
 
-    try:
-        employees = list_employees_db()
-        directory = [(emp.employee_id.upper(), emp.name.lower()) for emp in employees]
-    except Exception:
-        directory = [(eid, name) for name, eid in KNOWN_EMPLOYEE_NAME_MAP.items()]
-
-    for eid, full_name in directory:
+    employees = list_employees_db(company_id=company_id)
+    for emp in employees:
+        eid = emp.employee_id.upper()
+        full_name = emp.name.lower()
         if re.search(rf"\b{re.escape(full_name)}\b", lowered):
             found_ids.add(eid)
             continue
@@ -54,21 +38,24 @@ class AccessControlGuard:
         text: str,
         session: SessionContext,
     ) -> tuple[bool, str, VerdictStatus]:
-        """Validate if the active session user is authorized to access queried records.
+        """Validate if the active session user is authorized to access queried records."""
+        if not session.company_id or not session.company_id.strip():
+            return (
+                False,
+                "Access Denied: Missing company context.",
+                VerdictStatus.BLOCKED_ACCESS,
+            )
 
-        Enforces:
-        - Session context identity strictly overrides any identity claims in text.
-        - Employees cannot query other employees' balances, profiles, or emails.
-        - IT administrators cannot query confidential HR leave balances of others.
-        - HR personnel are authorized company-wide.
+        try:
+            found_ids = _extract_target_ids_from_text(text, company_id=session.company_id)
+        except Exception:
+            return (
+                False,
+                "Access Denied: Unable to verify employee directory.",
+                VerdictStatus.BLOCKED_ACCESS,
+            )
 
-        Returns:
-            (is_allowed, reason, verdict_status)
-        """
-        # Extract mentioned employee IDs and directory full/first names
-        found_ids = _extract_target_ids_from_text(text)
         lowered = text.lower()
-
         session_id = session.employee_id.upper()
         role = session.role
 
@@ -76,7 +63,7 @@ class AccessControlGuard:
         if not found_ids:
             return True, "", VerdictStatus.PASSED
 
-        # HR Role can access any employee record
+        # HR Role can access any employee record within the same company
         if role == UserRole.HR:
             return True, "", VerdictStatus.PASSED
 

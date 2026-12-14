@@ -24,8 +24,9 @@ class UserRole(StrEnum):
 
 
 class SessionContext(BaseModel):
-    """Context identifying the active session user and their authorization role."""
+    """Context identifying the active session tenant, user, and authorization role."""
 
+    company_id: str = Field(description="Authenticated company/tenant ID (e.g., acme_robotics)")
     employee_id: str = Field(description="Unique employee ID (e.g., E101)")
     role: UserRole = Field(default=UserRole.EMPLOYEE, description="Authorization role")
     metadata: dict[str, Any] = Field(
@@ -83,6 +84,7 @@ class Retriever(Protocol):
 class LeaveBalance(BaseModel):
     """Employee leave balance record."""
 
+    company_id: str
     employee_id: str
     annual_leave: int
     sick_leave: int
@@ -93,6 +95,7 @@ class LeaveBalance(BaseModel):
 class EmployeeProfile(BaseModel):
     """Employee public and department profile."""
 
+    company_id: str
     employee_id: str
     name: str
     email: str
@@ -104,6 +107,7 @@ class EmployeeProfile(BaseModel):
 class ITTicket(BaseModel):
     """IT Support ticket record."""
 
+    company_id: str
     ticket_id: str
     employee_id: str
     issue_type: str

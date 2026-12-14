@@ -1,4 +1,4 @@
-"""FastAPI application exposing /health and JWT-authenticated /chat endpoints."""
+"""FastAPI application exposing /health and multi-company JWT-authenticated /chat."""
 
 from __future__ import annotations
 
@@ -13,12 +13,13 @@ from src.helpdesk.agent.logging import logger
 from src.helpdesk.api.auth import verify_jwt_token
 from src.helpdesk.config import settings
 from src.helpdesk.contracts import SessionContext
+from src.helpdesk.mcp_server.db import validate_company_id
 
 MIN_JWT_SECRET_BYTES = 32
 
 
 class ChatRequest(BaseModel):
-    """Chat payload. Any client-supplied identity fields are ignored."""
+    """Chat payload. Any client-supplied identity or company fields are ignored."""
 
     model_config = ConfigDict(extra="ignore")
     query: str = Field(..., min_length=1, max_length=4000)
@@ -28,36 +29,56 @@ class ChatResponse(BaseModel):
     """Authenticated chat response."""
 
     response: str
+    company_id: str
     employee_id: str
     role: str
 
 
-def _validate_jwt_secret(secret: str | None) -> str:
-    if not secret or not secret.strip() or secret.strip() == "your_jwt_signing_secret_here":
+def _validate_company_secrets(raw_secrets: dict[str, str] | None) -> dict[str, str]:
+    if not raw_secrets:
         raise RuntimeError(
-            "JWT_SECRET must be configured in environment/.env before starting the Helpdesk API."
+            "COMPANY_JWT_SECRETS must be configured with at least one company secret "
+            "before starting the Helpdesk API."
         )
-    cleaned = secret.strip()
-    if len(cleaned.encode("utf-8")) < MIN_JWT_SECRET_BYTES:
-        raise RuntimeError(
-            f"JWT_SECRET must be at least {MIN_JWT_SECRET_BYTES} bytes long."
-        )
-    return cleaned
+
+    validated: dict[str, str] = {}
+    seen_secrets: dict[str, str] = {}
+    for raw_cid, raw_secret in raw_secrets.items():
+        try:
+            cid = validate_company_id(raw_cid)
+        except ValueError as exc:
+            raise RuntimeError(f"Invalid company_id in COMPANY_JWT_SECRETS: {exc}") from exc
+
+        cleaned = (raw_secret or "").strip()
+        if not cleaned or cleaned == "your_jwt_signing_secret_here":
+            raise RuntimeError(
+                f"JWT signing secret for company '{cid}' must be set to a real secret."
+            )
+        if len(cleaned.encode("utf-8")) < MIN_JWT_SECRET_BYTES:
+            raise RuntimeError(
+                f"JWT secret for company '{cid}' must be at least {MIN_JWT_SECRET_BYTES} bytes."
+            )
+        if cleaned in seen_secrets:
+            other = seen_secrets[cleaned]
+            raise RuntimeError(
+                f"Companies '{other}' and '{cid}' must not share the same JWT signing secret."
+            )
+        seen_secrets[cleaned] = cid
+        validated[cid] = cleaned
+
+    return validated
 
 
 def create_app(
     *,
     agent: HelpdeskAgent | None = None,
-    jwt_secret: str | None = None,
+    company_secrets: dict[str, str] | None = None,
     jwt_issuer: str | None = None,
     jwt_audience: str | None = None,
 ) -> FastAPI:
-    """Create and configure the FastAPI application.
-
-    Refuses to start if JWT_SECRET is missing or left as the example placeholder.
-    """
-    resolved_secret = _validate_jwt_secret(
-        jwt_secret if jwt_secret is not None else settings.jwt_secret
+    """Create and configure the multi-company FastAPI application."""
+    resolved_secrets = _validate_company_secrets(
+        company_secrets if company_secrets is not None else settings.get_company_jwt_secrets()
     )
     resolved_issuer = jwt_issuer or settings.jwt_issuer
     resolved_audience = jwt_audience or settings.jwt_audience
@@ -65,7 +86,7 @@ def create_app(
 
     app = FastAPI(
         title="HR & IT Helpdesk AI Agent API",
-        version="0.1.0",
+        version="0.2.0",
     )
 
     def get_current_session(
@@ -80,7 +101,7 @@ def create_app(
         token = authorization[7:].strip()
         return verify_jwt_token(
             token,
-            secret=resolved_secret,
+            company_secrets=resolved_secrets,
             issuer=resolved_issuer,
             audience=resolved_audience,
         )
@@ -99,11 +120,17 @@ def create_app(
             reply = await run_in_threadpool(
                 helpdesk_agent.ask,
                 body.query,
+                company_id=session.company_id,
                 employee_id=session.employee_id,
                 role=session.role,
             )
         except Exception as exc:
-            logger.error("Chat execution failed (%s): %s", type(exc).__name__, exc)
+            # Never log raw exception message (may contain query text or personal data)
+            logger.error(
+                "[company=%s] Chat execution failed (%s)",
+                session.company_id,
+                type(exc).__name__,
+            )
             raise HTTPException(
                 status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
                 detail="Service temporarily unavailable. Please try again later.",
@@ -111,6 +138,7 @@ def create_app(
 
         return ChatResponse(
             response=reply,
+            company_id=session.company_id,
             employee_id=session.employee_id,
             role=session.role.value,
         )

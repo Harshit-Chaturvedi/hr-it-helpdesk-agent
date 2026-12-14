@@ -97,3 +97,47 @@ def test_qa_answer_unknown_threshold() -> None:
     assert answer.is_known is False
     assert answer.answer == POLICY_UNKNOWN_MESSAGE
     assert len(answer.citations) == 0
+
+
+def test_per_company_retriever_isolation() -> None:
+    """Each company has its own collection and cross-company search fails closed."""
+    import pytest
+
+    acme = ChromaRetriever(in_memory=True, company_id="acme_robotics")
+    nova = ChromaRetriever(in_memory=True, company_id="nova_foods")
+    assert acme.collection_name == "policies_acme_robotics"
+    assert nova.collection_name == "policies_nova_foods"
+
+    acme.add_chunks(
+        [
+            Chunk(
+                chunk_id="a1",
+                source="leave_policy.md",
+                section="Annual Leave",
+                text="Acme Robotics employees accrue 18 days of annual leave.",
+            )
+        ]
+    )
+    nova.add_chunks(
+        [
+            Chunk(
+                chunk_id="n1",
+                source="food_safety_policy.md",
+                section="Cold Storage",
+                text="Nova Foods cold-storage staff must wear thermal PPE.",
+            )
+        ]
+    )
+
+    acme_res = acme.search("cold storage thermal PPE", top_k=2)
+    assert all("Nova Foods" not in c.text for c in acme_res)
+
+    nova_res = nova.search("cold storage thermal PPE", top_k=2)
+    assert len(nova_res) == 1
+    assert "Nova Foods" in nova_res[0].text
+
+    with pytest.raises(ValueError, match="Cross-company"):
+        acme.search("annual leave", company_id="nova_foods")
+
+    with pytest.raises(ValueError, match="company_id is required"):
+        ChromaRetriever(in_memory=True)

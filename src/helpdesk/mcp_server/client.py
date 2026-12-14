@@ -39,9 +39,11 @@ async def call_tool_over_stdio(
     """Execute an MCP tool call over standard I/O (stdio) subprocess."""
     sub_env = dict(os.environ)
     if session is not None:
+        sub_env["HELPDESK_SESSION_COMPANY_ID"] = session.company_id
         sub_env["HELPDESK_SESSION_EMPLOYEE_ID"] = session.employee_id
         sub_env["HELPDESK_SESSION_ROLE"] = session.role.value
     else:
+        sub_env.pop("HELPDESK_SESSION_COMPANY_ID", None)
         sub_env.pop("HELPDESK_SESSION_EMPLOYEE_ID", None)
         sub_env.pop("HELPDESK_SESSION_ROLE", None)
 

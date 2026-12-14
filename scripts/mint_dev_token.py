@@ -10,17 +10,26 @@ from src.helpdesk.config import settings
 
 
 def main() -> None:
-    """Mint a short-lived development JWT using JWT_SECRET from .env."""
+    """Mint a short-lived development JWT using COMPANY_JWT_SECRETS from .env."""
     if settings.app_env.lower().strip() == "production":
         print("Error: mint_dev_token.py is disabled when APP_ENV=production.", file=sys.stderr)
         sys.exit(1)
 
-    if not settings.jwt_secret or settings.jwt_secret == "your_jwt_signing_secret_here":
-        print("Error: JWT_SECRET must be set in .env before minting tokens.", file=sys.stderr)
+    secrets_map = settings.get_company_jwt_secrets()
+    if not secrets_map:
+        print(
+            "Error: COMPANY_JWT_SECRETS must be set in .env before minting tokens.",
+            file=sys.stderr,
+        )
         sys.exit(1)
 
     parser = argparse.ArgumentParser(description="Mint a development JWT for the Helpdesk API.")
-    parser.add_argument("--user", default="E102", help="Employee ID (default: E102)")
+    parser.add_argument(
+        "--company",
+        required=True,
+        help="Company ID (e.g., acme_robotics or nova_foods)",
+    )
+    parser.add_argument("--user", required=True, help="Employee ID (e.g., E102)")
     parser.add_argument(
         "--role",
         default="employee",
@@ -35,10 +44,16 @@ def main() -> None:
         print("Error: --ttl must be between 1 and 3600 seconds.", file=sys.stderr)
         sys.exit(1)
 
+    secret = secrets_map.get(args.company.strip().lower())
+    if not secret:
+        print(f"Error: No signing secret configured for company '{args.company}'.", file=sys.stderr)
+        sys.exit(1)
+
     token = mint_jwt_token(
+        company_id=args.company,
         employee_id=args.user,
         role=args.role,
-        secret=settings.jwt_secret,
+        secret=secret,
         issuer=settings.jwt_issuer,
         audience=settings.jwt_audience,
         expires_in_seconds=args.ttl,

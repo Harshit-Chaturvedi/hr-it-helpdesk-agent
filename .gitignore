@@ -21,6 +21,7 @@ htmlcov/
 
 # Databases and Chroma
 *.db
+*.db.bak*
 *.sqlite
 *.sqlite3
 chroma_db/

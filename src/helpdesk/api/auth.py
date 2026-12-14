@@ -1,4 +1,4 @@
-"""JWT authentication and session extraction for the FastAPI backend."""
+"""Multi-company JWT authentication and session extraction for the FastAPI backend."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import jwt
 from fastapi import HTTPException, status
 
 from src.helpdesk.contracts import SessionContext, UserRole
-from src.helpdesk.mcp_server.db import validate_employee_id
+from src.helpdesk.mcp_server.db import validate_company_id, validate_employee_id
 
 JWT_ALGORITHM = "HS256"
 MAX_TOKEN_LIFETIME_SECONDS = 3600
@@ -18,20 +18,44 @@ MAX_TOKEN_LIFETIME_SECONDS = 3600
 def verify_jwt_token(
     token: str,
     *,
-    secret: str,
+    company_secrets: dict[str, str],
     issuer: str,
     audience: str,
 ) -> SessionContext:
-    """Verify a signed, expiring HS256 JWT and return an authenticated SessionContext.
+    """Verify a signed, expiring HS256 JWT using the company's dedicated signing secret.
 
-    Rejects unsigned tokens (alg=none), wrong algorithms, expired tokens,
-    missing iat, lifetimes exceeding 1 hour (3600s), tampered signatures,
-    wrong issuer/audience, and invalid employee_id/role claims.
+    The unverified company_id claim is used ONLY to select which company's secret to
+    verify with. After cryptographic verification, the verified company_id, sub, and
+    role claims are used to construct SessionContext.
     """
     if not token or not token.strip():
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Missing bearer token.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    # Read unverified company_id solely to select the tenant signing secret
+    try:
+        unverified = jwt.decode(
+            token,
+            options={"verify_signature": False, "verify_exp": False},
+            algorithms=[JWT_ALGORITHM],
+        )
+        raw_cid = str(unverified.get("company_id", "")).strip().lower()
+        lookup_cid = validate_company_id(raw_cid)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing or invalid company_id claim.",
+            headers={"WWW-Authenticate": "Bearer"},
+        ) from exc
+
+    secret = company_secrets.get(lookup_cid)
+    if not secret:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Unknown company_id.",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
@@ -43,7 +67,7 @@ def verify_jwt_token(
             issuer=issuer,
             audience=audience,
             options={
-                "require": ["exp", "iat", "sub", "role", "iss", "aud"],
+                "require": ["exp", "iat", "sub", "role", "company_id", "iss", "aud"],
                 "verify_exp": True,
                 "verify_iss": True,
                 "verify_aud": True,
@@ -79,10 +103,13 @@ def verify_jwt_token(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    # Use ONLY the verified claims after signature verification
+    verified_cid_raw = str(payload.get("company_id", "")).strip()
     sub = str(payload.get("sub", "")).strip()
     role_raw = str(payload.get("role", "")).strip().lower()
 
     try:
+        verified_cid = validate_company_id(verified_cid_raw)
         clean_emp_id = validate_employee_id(sub)
         role_enum = UserRole(role_raw)
     except ValueError as exc:
@@ -92,11 +119,12 @@ def verify_jwt_token(
             headers={"WWW-Authenticate": "Bearer"},
         ) from exc
 
-    return SessionContext(employee_id=clean_emp_id, role=role_enum)
+    return SessionContext(company_id=verified_cid, employee_id=clean_emp_id, role=role_enum)
 
 
 def mint_jwt_token(
     *,
+    company_id: str,
     employee_id: str,
     role: UserRole | str,
     secret: str,
@@ -108,11 +136,13 @@ def mint_jwt_token(
     if not secret or not secret.strip():
         raise ValueError("Signing secret must not be empty.")
 
+    clean_cid = validate_company_id(company_id)
     clean_emp_id = validate_employee_id(employee_id)
     role_enum = role if isinstance(role, UserRole) else UserRole(role.lower().strip())
     now = datetime.now(UTC)
 
     claims = {
+        "company_id": clean_cid,
         "sub": clean_emp_id,
         "role": role_enum.value,
         "iss": issuer,

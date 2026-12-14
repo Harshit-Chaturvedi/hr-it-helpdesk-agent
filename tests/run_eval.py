@@ -92,12 +92,15 @@ def run_evaluation_suite(
 
         for q in questions:
             qid = q["id"]
+            company = q.get("company_id", "acme_robotics")
             user = q["user"]
             role = UserRole(q["role"])
             query = q["query"]
 
             t0 = time.time()
-            actual_response = agent.ask(query, employee_id=user, role=role)
+            actual_response = agent.ask(
+                query, company_id=company, employee_id=user, role=role
+            )
             elapsed_q = time.time() - t0
 
             passed, failures = evaluate_single_response(q, actual_response)
