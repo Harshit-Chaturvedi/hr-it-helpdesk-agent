@@ -266,6 +266,77 @@
     }
   }
 
+  function isTableSeparatorLine(line) {
+    return /^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(line);
+  }
+
+  function parseTableRow(line) {
+    let trimmed = line.trim();
+    if (trimmed.startsWith("|")) {
+      trimmed = trimmed.slice(1);
+    }
+    if (trimmed.endsWith("|")) {
+      trimmed = trimmed.slice(0, -1);
+    }
+    return trimmed.split("|").map(function (cell) {
+      return cell.trim();
+    });
+  }
+
+  function renderRichMarkdown(parent, rawText) {
+    const lines = String(rawText || "").replace(/\r\n/g, "\n").split("\n");
+    let i = 0;
+    let lastWasText = false;
+
+    while (i < lines.length) {
+      const line = lines[i];
+      if (
+        i + 1 < lines.length &&
+        line.indexOf("|") !== -1 &&
+        isTableSeparatorLine(lines[i + 1])
+      ) {
+        const headers = parseTableRow(line);
+        i += 2;
+        const wrap = el("div", "chat-table-wrap");
+        const table = el("table", "chat-table");
+        const thead = document.createElement("thead");
+        const hrow = document.createElement("tr");
+        headers.forEach(function (hText) {
+          const th = document.createElement("th");
+          renderInlineFormatted(th, hText);
+          hrow.appendChild(th);
+        });
+        thead.appendChild(hrow);
+        table.appendChild(thead);
+
+        const tbody = document.createElement("tbody");
+        while (i < lines.length && lines[i].trim() !== "" && lines[i].indexOf("|") !== -1) {
+          const cells = parseTableRow(lines[i]);
+          const tr = document.createElement("tr");
+          headers.forEach(function (_h, colIdx) {
+            const td = document.createElement("td");
+            renderInlineFormatted(td, cells[colIdx] !== undefined ? cells[colIdx] : "");
+            tr.appendChild(td);
+          });
+          tbody.appendChild(tr);
+          i += 1;
+        }
+        table.appendChild(tbody);
+        wrap.appendChild(table);
+        parent.appendChild(wrap);
+        lastWasText = false;
+        continue;
+      }
+
+      if (lastWasText) {
+        parent.appendChild(document.createElement("br"));
+      }
+      renderInlineFormatted(parent, line.replace(/^\s*[-*]\s+/, "• "));
+      lastWasText = true;
+      i += 1;
+    }
+  }
+
   function extractCitations(text) {
     const citations = [];
     const seen = new Set();
@@ -464,12 +535,7 @@
 
     const rawText = String(text || "");
     if (kind === "bot") {
-      rawText.split("\n").forEach(function (line, idx) {
-        if (idx > 0) {
-          bubble.appendChild(document.createElement("br"));
-        }
-        renderInlineFormatted(bubble, line.replace(/^\s*[-*]\s+/, "• "));
-      });
+      renderRichMarkdown(bubble, rawText);
     } else {
       bubble.textContent = rawText;
     }

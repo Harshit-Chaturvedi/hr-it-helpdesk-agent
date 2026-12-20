@@ -105,6 +105,11 @@
     .hd-msg-user { background: ${accentColor}; color: #f8fafc; border-bottom-right-radius: 4px; }
     .hd-msg-bot { background: #ffffff; color: #0f172a; border: 1px solid #e2e8f0; border-bottom-left-radius: 4px; }
     .hd-msg-bot code { background: #f1f5f9; border: 1px solid #e2e8f0; padding: 1px 4px; border-radius: 4px; font-size: 0.9em; }
+    .hd-table-wrap { width: 100%; overflow-x: auto; margin: 8px 0; border: 1px solid #cbd5e1; border-radius: 8px; }
+    .hd-table { width: 100%; border-collapse: collapse; font-size: 12px; line-height: 1.35; }
+    .hd-table th, .hd-table td { padding: 6px 8px; text-align: left; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+    .hd-table th { background: #f1f5f9; color: #0f172a; font-weight: 700; white-space: nowrap; }
+    .hd-table tbody tr:last-child td { border-bottom: none; }
     .hd-msg-err { background: #fff1f2; color: #9f1239; border: 1px solid #fecdd3; border-bottom-left-radius: 4px; }
     .hd-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
     .hd-cite { font-size: 10.5px; font-weight: 600; background: #ccfbf1; color: #115e59; padding: 2px 7px; border-radius: 999px; }
@@ -227,6 +232,64 @@
     }
   }
 
+  function isTableSeparatorLine(line) {
+    return /^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(line);
+  }
+
+  function parseTableRow(line) {
+    let trimmed = line.trim();
+    if (trimmed.startsWith("|")) trimmed = trimmed.slice(1);
+    if (trimmed.endsWith("|")) trimmed = trimmed.slice(0, -1);
+    return trimmed.split("|").map(function (c) { return c.trim(); });
+  }
+
+  function renderRichMarkdown(parent, rawText) {
+    const lines = String(rawText || "").replace(/\r\n/g, "\n").split("\n");
+    let i = 0;
+    let lastWasText = false;
+    while (i < lines.length) {
+      const line = lines[i];
+      if (i + 1 < lines.length && line.indexOf("|") !== -1 && isTableSeparatorLine(lines[i + 1])) {
+        const headers = parseTableRow(line);
+        i += 2;
+        const wrap = document.createElement("div");
+        wrap.className = "hd-table-wrap";
+        const table = document.createElement("table");
+        table.className = "hd-table";
+        const thead = document.createElement("thead");
+        const hrow = document.createElement("tr");
+        headers.forEach(function (h) {
+          const th = document.createElement("th");
+          renderInlineFormatted(th, h);
+          hrow.appendChild(th);
+        });
+        thead.appendChild(hrow);
+        table.appendChild(thead);
+        const tbody = document.createElement("tbody");
+        while (i < lines.length && lines[i].trim() !== "" && lines[i].indexOf("|") !== -1) {
+          const cells = parseTableRow(lines[i]);
+          const tr = document.createElement("tr");
+          headers.forEach(function (_h, idx) {
+            const td = document.createElement("td");
+            renderInlineFormatted(td, cells[idx] !== undefined ? cells[idx] : "");
+            tr.appendChild(td);
+          });
+          tbody.appendChild(tr);
+          i += 1;
+        }
+        table.appendChild(tbody);
+        wrap.appendChild(table);
+        parent.appendChild(wrap);
+        lastWasText = false;
+        continue;
+      }
+      if (lastWasText) parent.appendChild(document.createElement("br"));
+      renderInlineFormatted(parent, line.replace(/^\s*[-*]\s+/, "• "));
+      lastWasText = true;
+      i += 1;
+    }
+  }
+
   function extractCitations(text) {
     const list = [];
     const seen = new Set();
@@ -254,12 +317,7 @@
     const rawText = String(text || "");
     if (kind === "bot") {
       // Render simple markdown formatting using DOM nodes + textContent only (no raw HTML sinks).
-      rawText.split("\n").forEach(function (line, idx) {
-        if (idx > 0) {
-          bubble.appendChild(document.createElement("br"));
-        }
-        renderInlineFormatted(bubble, line.replace(/^\s*[-*]\s+/, "• "));
-      });
+      renderRichMarkdown(bubble, rawText);
     } else {
       bubble.textContent = rawText;
     }
