@@ -16,7 +16,7 @@ from src.helpdesk.config import settings
 from src.helpdesk.contracts import SessionContext, UserRole, VerdictStatus
 from src.helpdesk.guardrails.access import AccessControlGuard
 from src.helpdesk.mcp_server.db import DatabaseManager
-from src.helpdesk.portal.app import create_portal_app
+from src.helpdesk.portal.app import DEMO_PERSONAS, create_portal_app
 from src.helpdesk.rag.ingest import ingest_company_policies, ingest_policies
 from src.helpdesk.rag.ingest import main as ingest_main
 from src.helpdesk.rag.retriever import ChromaRetriever
@@ -39,6 +39,8 @@ class _DummyAgent:
 
 
 def test_widget_js_is_safe_and_has_no_localstorage(tmp_path: Path) -> None:
+    import re
+
     app = create_app(
         agent=_DummyAgent(),  # type: ignore[arg-type]
         company_secrets=SECRETS,
@@ -49,16 +51,25 @@ def test_widget_js_is_safe_and_has_no_localstorage(tmp_path: Path) -> None:
     resp = client.get("/widget.js")
     assert resp.status_code == 200
     js = resp.text
-    assert "localStorage" not in js
-    assert "sessionStorage" not in js
-    assert "innerHTML" not in js
-    assert "textContent" in js
-    assert "sessionGeneration" in js
-    assert "Invalid token response from server." in js
-    assert "Received an invalid response from the Helpdesk server." in js
-    assert "activeTokenProvider" in js
-    assert "renderInlineFormatted" in js
-    assert 'document.createElement("strong")' in js
+    # Strip JS comments while keeping string literals intact so explanatory comments don't trigger
+    js_code = re.sub(
+        r'("(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|`(?:\\.|[^`\\])*`)'
+        r"|//[^\n]*|/\*[\s\S]*?\*/",
+        lambda m: m.group(1) if m.group(1) else "",
+        js,
+    )
+    assert "localStorage" not in js_code
+    assert "sessionStorage" not in js_code
+    assert "innerHTML" not in js_code
+    assert "outerHTML" not in js_code
+    assert "document.write" not in js_code
+    assert "textContent" in js_code
+    assert "sessionGeneration" in js_code
+    assert "Invalid token response from server." in js_code
+    assert "Received an invalid response from the Helpdesk server." in js_code
+    assert "activeTokenProvider" in js_code
+    assert "renderInlineFormatted" in js_code
+    assert 'document.createElement("strong")' in js_code
 
 
 def test_cors_rejects_wildcard_and_enforces_per_company_origins(tmp_path: Path) -> None:
@@ -123,12 +134,14 @@ def test_cors_rejects_wildcard_and_enforces_per_company_origins(tmp_path: Path) 
 
 
 def test_demo_portal_disabled_in_production_and_never_leaks_secrets() -> None:
+    samy_secret = "samy-test-secret-at-least-32-bytes-long!"
+    samy_secrets = {"samy_web_technologies": samy_secret}
     with pytest.raises(RuntimeError, match="production"):
-        create_portal_app(company_secrets=SECRETS, app_env="production")
+        create_portal_app(company_secrets=samy_secrets, app_env="production")
 
     portal = create_portal_app(
         api_url="http://localhost:8000",
-        company_secrets=SECRETS,
+        company_secrets=samy_secrets,
         app_env="development",
     )
     client = TestClient(portal)
@@ -136,28 +149,28 @@ def test_demo_portal_disabled_in_production_and_never_leaks_secrets() -> None:
     home = client.get("/")
     assert home.status_code == 200
     html = home.text
-    assert "DEMO ONLY" in html
-    assert "http://localhost:8000/widget.js" in html
-    assert ACME_SECRET not in html
-    assert NOVA_SECRET not in html
+    assert "Demo login" in html
+    assert "/static/portal.js" in html
+    assert samy_secret not in html
     assert "localStorage" not in html
+    assert "sessionStorage" not in html
 
-    # All 6 demo personas issue valid short-lived JWTs
-    for cid in ("acme_robotics", "nova_foods"):
-        for eid, expected_role in [("E102", "employee"), ("E101", "hr"), ("E103", "it_admin")]:
-            tok_resp = client.post("/api/demo-token", json={"company_id": cid, "employee_id": eid})
-            assert tok_resp.status_code == 200
-            data = tok_resp.json()
-            assert data["expires_in"] <= 300
-            ctx = verify_jwt_token(
-                data["token"],
-                company_secrets=SECRETS,
-                issuer=settings.jwt_issuer,
-                audience=settings.jwt_audience,
-            )
-            assert ctx.company_id == cid
-            assert ctx.employee_id == eid
-            assert ctx.role.value == expected_role
+    # All 8 SAMY demo personas issue valid short-lived JWTs
+    cid = "samy_web_technologies"
+    for eid, meta in DEMO_PERSONAS[cid].items():
+        tok_resp = client.post("/api/demo-token", json={"company_id": cid, "employee_id": eid})
+        assert tok_resp.status_code == 200
+        data = tok_resp.json()
+        assert data["expires_in"] <= 300
+        ctx = verify_jwt_token(
+            data["token"],
+            company_secrets=samy_secrets,
+            issuer=settings.jwt_issuer,
+            audience=settings.jwt_audience,
+        )
+        assert ctx.company_id == cid
+        assert ctx.employee_id == eid
+        assert ctx.role.value == meta["role"]
 
 
 def test_demo_seeding_disabled_in_production(
@@ -181,9 +194,30 @@ def test_demo_seeding_disabled_in_production(
 
 
 def test_nova_policies_differ_from_acme(tmp_path: Path) -> None:
+    acme_dir = tmp_path / "policies" / "acme_robotics"
+    nova_dir = tmp_path / "policies" / "nova_foods"
+    acme_dir.mkdir(parents=True)
+    nova_dir.mkdir(parents=True)
+    (acme_dir / "wfh_policy.md").write_text(
+        "# WFH Policy\n\n## Stipend\nHome office setup stipend is INR 35,000.\n",
+        encoding="utf-8",
+    )
+    (acme_dir / "password_policy.md").write_text(
+        "# Password Policy\n\n## Lockout\nAccount lockout after five (5) failed login attempts.\n",
+        encoding="utf-8",
+    )
+    (nova_dir / "wfh_policy.md").write_text(
+        "# WFH Policy\n\n## Stipend\nHome office setup stipend is INR 20,000.\n",
+        encoding="utf-8",
+    )
+    (nova_dir / "password_policy.md").write_text(
+        "# Password Policy\n\n## Lockout\nAccount lockout after three (3) failed login attempts.\n",
+        encoding="utf-8",
+    )
+
     chroma_dir = tmp_path / "chroma"
-    ingest_company_policies("acme_robotics", Path("data/policies/acme_robotics"), chroma_dir)
-    ingest_company_policies("nova_foods", Path("data/policies/nova_foods"), chroma_dir)
+    ingest_company_policies("acme_robotics", acme_dir, chroma_dir)
+    ingest_company_policies("nova_foods", nova_dir, chroma_dir)
 
     acme_ret = ChromaRetriever(persist_dir=chroma_dir, company_id="acme_robotics")
     nova_ret = ChromaRetriever(persist_dir=chroma_dir, company_id="nova_foods")
@@ -225,14 +259,23 @@ def test_cors_exposes_retry_after_on_429(tmp_path: Path) -> None:
 
 
 def test_portal_layout_and_employee_dropdown_switch() -> None:
+    samy_secrets = {"samy_web_technologies": "samy-test-secret-at-least-32-bytes-long!"}
     portal = create_portal_app(
         api_url="http://localhost:8000",
-        company_secrets=SECRETS,
+        company_secrets=samy_secrets,
         app_env="development",
     )
-    html = TestClient(portal).get("/").text
-    assert 'personaSelect.addEventListener("change", activateSession)' in html
-    assert "calc(100vw - 440px)" in html
+    client = TestClient(portal)
+    home = client.get("/")
+    assert home.status_code == 200
+    assert "switchPersonaBtn" in home.text
+    assert "portal-config" in home.text
+    assert "/static/portal.js" in home.text
+    assert "/static/styles.css" in home.text
+
+    js = client.get("/static/portal.js").text
+    assert "activatePersona" in js
+    assert "openLoginModal" in js
 
 
 def test_ingest_allow_empty_does_not_crash_when_no_policies(
@@ -259,10 +302,9 @@ def test_ingest_allow_empty_does_not_crash_when_no_policies(
 def test_possessive_names_denied_for_employee(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    db_path = tmp_path / "possessive.db"
-    seed_sqlite(db_path)
-    monkeypatch.setattr(settings, "sqlite_db_path", db_path)
-    monkeypatch.setattr(settings, "use_sqlite_fallback", True)
+    from tests.fixtures_multitenant import patch_multitenant_db
+
+    patch_multitenant_db(tmp_path / "possessive.db", monkeypatch)
 
     emp_session = SessionContext(
         company_id="acme_robotics",

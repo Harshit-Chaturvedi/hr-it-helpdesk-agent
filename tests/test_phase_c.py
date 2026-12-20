@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from db.seed import seed_sqlite
 from src.helpdesk.api.app import create_app
 from src.helpdesk.api.auth import mint_jwt_token
 from src.helpdesk.contracts import UserRole
@@ -21,6 +20,7 @@ from src.helpdesk.mcp_server.db import (
 from src.helpdesk.ops.delete_company import run_delete_company
 from src.helpdesk.rag.retriever import ChromaRetriever
 from src.helpdesk.rag.upload import MAX_POLICY_FILE_BYTES
+from tests.fixtures_multitenant import seed_multitenant_sqlite
 
 ACME_SECRET = "acme-test-secret-at-least-32-bytes-long!"
 NOVA_SECRET = "nova-test-secret-at-least-32-bytes-long!"
@@ -49,7 +49,7 @@ def _make_client(
     if db is None:
         db_path = tmp_path / "default_test.db"
         if not db_path.exists():
-            seed_sqlite(db_path)
+            seed_multitenant_sqlite(db_path)
         db = DatabaseManager(db_path=db_path, use_sqlite_fallback=True)
     app = create_app(
         agent=_DummyAgent(),  # type: ignore[arg-type]
@@ -268,7 +268,7 @@ def test_usage_tracking_and_privacy_safe_audit_log(tmp_path: Path) -> None:
 
 def test_delete_employee_and_company_isolates_other_companies(tmp_path: Path) -> None:
     db_path = tmp_path / "test.db"
-    seed_sqlite(db_path)
+    seed_multitenant_sqlite(db_path)
     db = DatabaseManager(db_path=db_path, use_sqlite_fallback=True)
     client = _make_client(tmp_path, db=db)
 
@@ -312,7 +312,7 @@ def test_delete_employee_and_company_isolates_other_companies(tmp_path: Path) ->
 
 def test_hr_endpoints_verify_caller_in_db(tmp_path: Path) -> None:
     db_path = tmp_path / "test.db"
-    seed_sqlite(db_path)
+    seed_multitenant_sqlite(db_path)
     db = DatabaseManager(db_path=db_path, use_sqlite_fallback=True)
     client = _make_client(tmp_path, db=db)
 
@@ -393,7 +393,7 @@ def test_operator_delete_company_cli_requires_exact_confirmation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     db_path = tmp_path / "test.db"
-    seed_sqlite(db_path)
+    seed_multitenant_sqlite(db_path)
     db = DatabaseManager(db_path=db_path, use_sqlite_fallback=True)
     client = _make_client(tmp_path, db=db)
 

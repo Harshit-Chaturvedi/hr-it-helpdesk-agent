@@ -51,8 +51,14 @@ def test_identity_spoofing_session_always_wins() -> None:
         assert "Access Denied" in msg
 
 
-def test_cross_employee_profile_and_email_request_blocked() -> None:
+def test_cross_employee_profile_and_email_request_blocked(
+    tmp_path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """An employee cannot query another employee's private profile or email."""
+    from tests.fixtures_multitenant import patch_multitenant_db
+
+    patch_multitenant_db(tmp_path / "adv.db", monkeypatch)
+
     emp_session = SessionContext(
         company_id="acme_robotics", employee_id="E102", role=UserRole.EMPLOYEE
     )

@@ -21,6 +21,13 @@ from src.helpdesk.mcp_server.server import (
     list_open_tickets,
     trusted_session,
 )
+from tests.fixtures_multitenant import patch_multitenant_db
+
+
+@pytest.fixture(autouse=True)
+def _multitenant_db(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Seed isolated synthetic acme_robotics + nova_foods DB for MCP isolation tests."""
+    patch_multitenant_db(tmp_path / "mcp_mt.db", monkeypatch)
 
 
 def test_validate_employee_id() -> None:
@@ -245,8 +252,6 @@ def test_langchain_mcp_tools_execution() -> None:
 
 def test_tool_schema_hides_requester_identity_and_overwrites_spoof() -> None:
     """requester_id/requester_role must not appear in tool schema and cannot be spoofed."""
-    from src.helpdesk.contracts import SessionContext, UserRole
-
     session = SessionContext(
         company_id="acme_robotics", employee_id="E102", role=UserRole.EMPLOYEE
     )
@@ -282,7 +287,6 @@ def test_llm_tool_dispatch_rejects_model_spoofed_role_and_id(
 
     from src.helpdesk.agent.graph import HelpdeskAgent
     from src.helpdesk.config import settings
-    from src.helpdesk.contracts import SessionContext, UserRole
 
     class FakeToolCallingLLM:
         def bind_tools(self, tools: list) -> FakeToolCallingLLM:
@@ -392,10 +396,18 @@ def test_sqlite_old_schema_migration_backup_and_idempotency(tmp_path) -> None:
     assert len(backups) == 1
 
     mgr = DatabaseManager(db_path=old_db, use_sqlite_fallback=True)
-    acme_b = get_leave_balance_db("E102", company_id="acme_robotics", db=mgr)
-    nova_b = get_leave_balance_db("E102", company_id="nova_foods", db=mgr)
-    assert acme_b is not None and acme_b.annual_leave == 8
-    assert nova_b is not None and nova_b.annual_leave == 19
+    migrated_b = get_leave_balance_db("E102", company_id="samy_web_technologies", db=mgr)
+    assert migrated_b is not None and migrated_b.annual_leave == 9
+
+    # Confirm the legacy backup still holds the original pre-migration E102 row (annual_leave=8)
+    bak_conn = sqlite3.connect(backups[0])
+    try:
+        bak_row = bak_conn.execute(
+            "SELECT annual_leave FROM leave_balances WHERE employee_id = 'E102'"
+        ).fetchone()
+    finally:
+        bak_conn.close()
+    assert bak_row == (8,)
 
     # Second run: idempotent no-op, no extra backup created
     second_backup = migrate_sqlite_if_needed(old_db)

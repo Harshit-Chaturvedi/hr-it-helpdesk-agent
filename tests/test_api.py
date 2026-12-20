@@ -22,8 +22,12 @@ TEST_ISSUER = "helpdesk-auth-test"
 TEST_AUDIENCE = "helpdesk-api-test"
 
 
-def _make_offline_app(monkeypatch: pytest.MonkeyPatch):
+def _make_offline_app(monkeypatch: pytest.MonkeyPatch, tmp_path=None):
     monkeypatch.setattr(settings, "llm_provider", "none")
+    if tmp_path is not None:
+        from tests.fixtures_multitenant import patch_multitenant_db
+
+        patch_multitenant_db(tmp_path / "api_mt.db", monkeypatch)
     agent = HelpdeskAgent(llm=None)
     return create_app(
         agent=agent,
@@ -286,8 +290,8 @@ def test_chat_llm_failure_returns_503_without_raw_exception(
     assert "RuntimeError" in caplog.text
 
 
-def test_chat_ignores_body_company_and_identity(monkeypatch: pytest.MonkeyPatch) -> None:
-    app = _make_offline_app(monkeypatch)
+def test_chat_ignores_body_company_and_identity(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    app = _make_offline_app(monkeypatch, tmp_path)
     client = TestClient(app)
 
     tok_acme_e102 = mint_jwt_token(
@@ -319,9 +323,9 @@ def test_chat_ignores_body_company_and_identity(monkeypatch: pytest.MonkeyPatch)
     assert "22 days remaining" not in body["response"]
 
 
-def test_concurrent_cross_company_isolation(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_concurrent_cross_company_isolation(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Concurrent requests from acme_robotics and nova_foods (same ID E105) never cross over."""
-    app = _make_offline_app(monkeypatch)
+    app = _make_offline_app(monkeypatch, tmp_path)
 
     tok_acme_e105 = mint_jwt_token(
         company_id="acme_robotics",

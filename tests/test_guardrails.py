@@ -195,12 +195,14 @@ def test_router_out_of_scope_does_not_echo_query(monkeypatch) -> None:
     assert "enterprise HR and IT Helpdesk" in res["final_response"]
 
 
-def test_offline_first_name_colleague_lookup_and_disambiguation(monkeypatch) -> None:
+def test_offline_first_name_colleague_lookup_and_disambiguation(tmp_path, monkeypatch) -> None:
     """Offline mode denies employee first-name lookups and disambiguates HR matches."""
     from src.helpdesk.agent.graph import HelpdeskAgent
     from src.helpdesk.config import settings
     from src.helpdesk.contracts import EmployeeProfile
+    from tests.fixtures_multitenant import patch_multitenant_db
 
+    patch_multitenant_db(tmp_path / "guardrails_fn.db", monkeypatch)
     monkeypatch.setattr(settings, "llm_provider", "none")
     agent = HelpdeskAgent(llm=None)
 
@@ -294,12 +296,15 @@ def test_live_llm_mode_receives_resolved_first_name_id(monkeypatch) -> None:
     assert "15 days" in res["final_response"]
 
 
-def test_company_wide_ticket_queries_for_hr_and_it_admin(monkeypatch) -> None:
+def test_company_wide_ticket_queries_for_hr_and_it_admin(tmp_path, monkeypatch) -> None:
     """No directory hint when no colleague is named; HR & IT_ADMIN get all open tickets."""
     from langchain_core.messages import AIMessage
 
     from src.helpdesk.agent.graph import HelpdeskAgent
     from src.helpdesk.config import settings
+    from tests.fixtures_multitenant import patch_multitenant_db
+
+    patch_multitenant_db(tmp_path / "guardrails_tck.db", monkeypatch)
 
     # 1. Live LLM mode: no Directory resolution hint when no employee is named
     seen_prompts: list[str] = []
@@ -390,11 +395,13 @@ def test_access_guard_denies_when_directory_fails(monkeypatch) -> None:
     assert "Unable to verify employee directory" in msg
 
 
-def test_cross_company_first_name_isolation(monkeypatch) -> None:
+def test_cross_company_first_name_isolation(tmp_path, monkeypatch) -> None:
     """HR in acme_robotics vs nova_foods looking up 'Evan' get only their own company's E105."""
     from src.helpdesk.agent.graph import HelpdeskAgent
     from src.helpdesk.config import settings
+    from tests.fixtures_multitenant import patch_multitenant_db
 
+    patch_multitenant_db(tmp_path / "guardrails_iso.db", monkeypatch)
     monkeypatch.setattr(settings, "llm_provider", "none")
     agent = HelpdeskAgent(llm=None)
 
