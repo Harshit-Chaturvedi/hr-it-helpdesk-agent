@@ -26,6 +26,9 @@ from src.helpdesk.mcp_server.db import (
     DatabaseManager,
     delete_employee_data_db,
     get_employee_profile_db,
+    get_leave_balance_db,
+    list_employees_db,
+    list_open_tickets_db,
     validate_company_id,
     validate_employee_id,
 )
@@ -225,6 +228,40 @@ def create_app(
                 detail="Caller is not an active HR user in this company.",
             )
 
+    def _require_verified_it_or_hr(session: SessionContext, action: str) -> None:
+        if session.role not in (UserRole.IT_ADMIN, UserRole.HR):
+            audit_logger.log_event(
+                company_id=session.company_id,
+                employee_id=session.employee_id,
+                role=session.role.value,
+                action=action,
+                outcome="denied",
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only IT Admin or HR users may perform this action.",
+            )
+        profile = get_employee_profile_db(
+            session.employee_id,
+            company_id=session.company_id,
+            db=db,
+        )
+        if profile is None or profile.role.lower() not in (
+            UserRole.IT_ADMIN.value,
+            UserRole.HR.value,
+        ):
+            audit_logger.log_event(
+                company_id=session.company_id,
+                employee_id=session.employee_id,
+                role=session.role.value,
+                action=action,
+                outcome="denied",
+            )
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Caller is not an active IT Admin or HR user in this company.",
+            )
+
     def _enforce_rate_limit(session: SessionContext, action: str) -> None:
         try:
             rate_limiter.check_and_record(
@@ -379,6 +416,197 @@ def create_app(
         bounded_limit = max(1, min(limit, 500))
         events = audit_logger.read_company_events(session.company_id, limit=bounded_limit)
         return {"company_id": session.company_id, "events": events}
+
+    @app.get("/me/summary")
+    async def get_me_summary(
+        session: SessionContext = Depends(get_current_session),
+    ) -> dict[str, Any]:
+        """Return only the authenticated caller's own profile, leave balance, and open tickets."""
+
+        def _load_summary() -> dict[str, Any]:
+            profile = get_employee_profile_db(
+                session.employee_id,
+                company_id=session.company_id,
+                db=db,
+            )
+            if profile is None:
+                audit_logger.log_event(
+                    company_id=session.company_id,
+                    employee_id=session.employee_id,
+                    role=session.role.value,
+                    action="me_summary",
+                    outcome="denied",
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Caller is not an active employee in this company.",
+                )
+            leave = get_leave_balance_db(
+                session.employee_id,
+                company_id=session.company_id,
+                db=db,
+            )
+            open_tickets = list_open_tickets_db(
+                session.employee_id,
+                company_id=session.company_id,
+                db=db,
+            )
+            audit_logger.log_event(
+                company_id=session.company_id,
+                employee_id=session.employee_id,
+                role=session.role.value,
+                action="me_summary",
+                outcome="success",
+            )
+            return {
+                "company_id": session.company_id,
+                "profile": {
+                    "employee_id": profile.employee_id,
+                    "name": profile.name,
+                    "department": profile.department,
+                    "role": profile.role,
+                    "join_date": profile.join_date,
+                },
+                "leave_balance": (
+                    {
+                        "annual_leave": leave.annual_leave,
+                        "sick_leave": leave.sick_leave,
+                        "casual_leave": leave.casual_leave,
+                        "updated_at": leave.updated_at,
+                    }
+                    if leave is not None
+                    else None
+                ),
+                "open_tickets": [
+                    {
+                        "ticket_id": t.ticket_id,
+                        "issue_type": t.issue_type,
+                        "status": t.status,
+                        "priority": t.priority,
+                        "description": t.description,
+                        "created_at": t.created_at,
+                    }
+                    for t in open_tickets
+                ],
+            }
+
+        return await run_in_threadpool(_load_summary)
+
+    @app.get("/hr/team-overview")
+    async def get_hr_team_overview(
+        session: SessionContext = Depends(get_current_session),
+    ) -> dict[str, Any]:
+        """Return company-scoped team overview for DB-verified HR callers only."""
+
+        def _load_team_overview() -> dict[str, Any]:
+            _require_verified_hr(session, "team_overview")
+            employees = list_employees_db(company_id=session.company_id, db=db)
+            dept_counts: dict[str, int] = {}
+            low_leave: list[dict[str, Any]] = []
+            roster: list[dict[str, Any]] = []
+            for emp in employees:
+                dept_counts[emp.department] = dept_counts.get(emp.department, 0) + 1
+                leave = get_leave_balance_db(
+                    emp.employee_id,
+                    company_id=session.company_id,
+                    db=db,
+                )
+                annual = leave.annual_leave if leave is not None else 0
+                sick = leave.sick_leave if leave is not None else 0
+                casual = leave.casual_leave if leave is not None else 0
+                if leave is not None and annual <= 3:
+                    low_leave.append(
+                        {
+                            "employee_id": emp.employee_id,
+                            "name": emp.name,
+                            "department": emp.department,
+                            "annual_leave": annual,
+                        }
+                    )
+                roster.append(
+                    {
+                        "employee_id": emp.employee_id,
+                        "name": emp.name,
+                        "department": emp.department,
+                        "role": emp.role,
+                        "annual_leave": annual,
+                        "sick_leave": sick,
+                        "casual_leave": casual,
+                    }
+                )
+            audit_logger.log_event(
+                company_id=session.company_id,
+                employee_id=session.employee_id,
+                role=session.role.value,
+                action="team_overview",
+                outcome="success",
+            )
+            return {
+                "company_id": session.company_id,
+                "employee_count": len(employees),
+                "department_breakdown": dict(sorted(dept_counts.items())),
+                "low_leave_employees": low_leave,
+                "roster": roster,
+            }
+
+        return await run_in_threadpool(_load_team_overview)
+
+    @app.get("/it/ticket-queue")
+    async def get_it_ticket_queue(
+        session: SessionContext = Depends(get_current_session),
+    ) -> dict[str, Any]:
+        """Return company-scoped IT ticket queue for DB-verified IT Admin or HR callers."""
+
+        def _load_ticket_queue() -> dict[str, Any]:
+            _require_verified_it_or_hr(session, "ticket_queue")
+            clean_cid = validate_company_id(session.company_id)
+            manager = db or DatabaseManager()
+            count_rows = manager.execute_read_query(
+                "SELECT status, COUNT(*) AS cnt FROM it_tickets "
+                "WHERE company_id = ? GROUP BY status",
+                (clean_cid,),
+            )
+            summary: dict[str, int] = {
+                "OPEN": 0,
+                "IN_PROGRESS": 0,
+                "RESOLVED": 0,
+                "CLOSED": 0,
+            }
+            total = 0
+            for row in count_rows:
+                st = str(row.get("status", "")).upper()
+                cnt = int(row.get("cnt", 0))
+                total += cnt
+                if st in summary:
+                    summary[st] = cnt
+            summary["total"] = total
+
+            active_tickets = list_open_tickets_db(company_id=clean_cid, db=db)
+            audit_logger.log_event(
+                company_id=session.company_id,
+                employee_id=session.employee_id,
+                role=session.role.value,
+                action="ticket_queue",
+                outcome="success",
+            )
+            return {
+                "company_id": clean_cid,
+                "summary": summary,
+                "active_tickets": [
+                    {
+                        "ticket_id": t.ticket_id,
+                        "employee_id": t.employee_id,
+                        "issue_type": t.issue_type,
+                        "status": t.status,
+                        "priority": t.priority,
+                        "description": t.description,
+                        "created_at": t.created_at,
+                    }
+                    for t in active_tickets
+                ],
+            }
+
+        return await run_in_threadpool(_load_ticket_queue)
 
     @app.delete("/employees/{employee_id}")
     async def delete_employee(

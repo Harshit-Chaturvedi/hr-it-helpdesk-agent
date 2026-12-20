@@ -1,6 +1,8 @@
 (function () {
   "use strict";
 
+  const SVG_NS = "http://www.w3.org/2000/svg";
+
   const scriptEl = document.currentScript || (function () {
     const scripts = document.getElementsByTagName("script");
     return scripts[scripts.length - 1];
@@ -8,8 +10,9 @@
 
   const apiUrl = (scriptEl && scriptEl.getAttribute("data-api-url")) || window.location.origin;
   const tokenUrl = scriptEl && scriptEl.getAttribute("data-token-url");
-  const titleText = (scriptEl && scriptEl.getAttribute("data-title")) || "HR & IT Helpdesk";
-  const accentColor = (scriptEl && scriptEl.getAttribute("data-accent")) || "#2563eb";
+  const titleText = (scriptEl && scriptEl.getAttribute("data-title")) || "SAMY Helpdesk · Sam";
+  const accentColor = (scriptEl && scriptEl.getAttribute("data-accent")) || "#1e1b4b";
+  const highlightColor = (scriptEl && scriptEl.getAttribute("data-highlight")) || "#14b8a6";
   const autoOpen = (scriptEl && scriptEl.getAttribute("data-open")) === "true";
 
   // Token is held strictly in JS memory (never persisted to browser web storage).
@@ -18,26 +21,105 @@
   let activeTokenProvider = null;
   let sessionGeneration = 0;
 
+  function svgEl(tag, attrs) {
+    const node = document.createElementNS(SVG_NS, tag);
+    if (attrs) {
+      Object.keys(attrs).forEach(function (key) {
+        node.setAttribute(key, String(attrs[key]));
+      });
+    }
+    return node;
+  }
+
+  function createSamSvg(size, mood) {
+    const svg = svgEl("svg", {
+      viewBox: "0 0 120 120",
+      width: size || 32,
+      height: size || 32,
+      class: "hd-sam-svg",
+      "data-mood": mood || "greeting",
+      "aria-hidden": "true"
+    });
+    svg.appendChild(svgEl("line", {
+      x1: 60, y1: 26, x2: 60, y2: 14,
+      stroke: "#1e1b4b", "stroke-width": 4, "stroke-linecap": "round"
+    }));
+    svg.appendChild(svgEl("circle", { cx: 60, cy: 11, r: 6.5, class: "hd-sam-bulb", fill: "#fb7185" }));
+    svg.appendChild(svgEl("rect", { x: 14, y: 42, width: 11, height: 26, rx: 5.5, fill: highlightColor }));
+    svg.appendChild(svgEl("rect", { x: 95, y: 42, width: 11, height: 26, rx: 5.5, fill: highlightColor }));
+    svg.appendChild(svgEl("rect", { x: 22, y: 25, width: 76, height: 58, rx: 22, fill: "#1e1b4b" }));
+    svg.appendChild(svgEl("rect", { x: 31, y: 34, width: 58, height: 38, rx: 14, fill: "#0f172a" }));
+    svg.appendChild(svgEl("circle", { cx: 47, cy: 51, r: 5, fill: "#2dd4bf" }));
+    svg.appendChild(svgEl("circle", { cx: 73, cy: 51, r: 5, fill: "#2dd4bf" }));
+    svg.appendChild(svgEl("path", {
+      class: "hd-sam-mouth",
+      d: "M51 60 Q60 67 69 60",
+      stroke: "#2dd4bf", "stroke-width": 3, "stroke-linecap": "round", fill: "none"
+    }));
+    svg.appendChild(svgEl("rect", { x: 36, y: 86, width: 48, height: 24, rx: 12, fill: "#1e1b4b" }));
+    svg.appendChild(svgEl("circle", { cx: 60, cy: 98, r: 8.5, fill: "#f59e0b" }));
+    const emblem = svgEl("text", {
+      x: 60, y: 102, "text-anchor": "middle",
+      "font-family": "system-ui, sans-serif", "font-size": 10.5, "font-weight": 800, fill: "#0f172a"
+    });
+    emblem.textContent = "S";
+    svg.appendChild(emblem);
+    return svg;
+  }
+
+  function setSamMood(svg, mood) {
+    if (!svg) {
+      return;
+    }
+    svg.setAttribute("data-mood", mood);
+    const bulb = svg.querySelector(".hd-sam-bulb");
+    const mouth = svg.querySelector(".hd-sam-mouth");
+    if (bulb) {
+      bulb.setAttribute("fill", mood === "error" ? "#e11d48" : mood === "thinking" ? "#f59e0b" : mood === "happy" ? "#2dd4bf" : "#fb7185");
+    }
+    if (mouth) {
+      mouth.setAttribute("d", mood === "error" ? "M51 65 Q60 58 69 65" : mood === "thinking" ? "M53 62 L67 62" : "M51 60 Q60 67 69 60");
+    }
+  }
+
   const style = document.createElement("style");
   style.textContent = `
-    .hd-widget-root { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; position: fixed; bottom: 20px; right: 20px; z-index: 99999; }
-    .hd-launcher { background: ${accentColor}; color: #fff; border: none; border-radius: 999px; padding: 12px 18px; font-size: 14px; font-weight: 600; cursor: pointer; box-shadow: 0 8px 24px rgba(15, 23, 42, 0.22); }
-    .hd-panel { width: 370px; max-width: calc(100vw - 32px); height: 500px; max-height: calc(100vh - 90px); background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; box-shadow: 0 18px 40px rgba(15, 23, 42, 0.22); display: none; flex-direction: column; overflow: hidden; margin-bottom: 12px; }
+    .hd-widget-root { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; position: fixed; bottom: 20px; right: 20px; z-index: 99999; display: flex; flex-direction: column; align-items: flex-end; }
+    .hd-launcher { background: ${accentColor}; color: #f8fafc; border: 2px solid ${highlightColor}; border-radius: 999px; padding: 8px 16px 8px 10px; font-size: 13.5px; font-weight: 700; cursor: pointer; box-shadow: 0 10px 26px rgba(15, 23, 42, 0.28); display: inline-flex; align-items: center; gap: 8px; transition: transform 0.16s ease, box-shadow 0.16s ease; }
+    .hd-launcher:hover { transform: translateY(-2px); box-shadow: 0 14px 32px rgba(15, 23, 42, 0.34); }
+    .hd-launcher:focus-visible, .hd-close:focus-visible, .hd-send:focus-visible, .hd-copy:focus-visible { outline: 2.5px solid ${highlightColor}; outline-offset: 2px; }
+    .hd-panel { width: 380px; max-width: calc(100vw - 28px); height: 520px; max-height: calc(100vh - 96px); background: #ffffff; border: 1px solid #e2e8f0; border-radius: 18px; box-shadow: 0 20px 44px rgba(15, 23, 42, 0.24); display: none; flex-direction: column; overflow: hidden; margin-bottom: 12px; }
     .hd-panel.hd-open { display: flex; }
-    .hd-header { background: ${accentColor}; color: #fff; padding: 12px 14px; display: flex; justify-content: space-between; align-items: center; }
-    .hd-header-title { font-size: 14px; font-weight: 700; }
-    .hd-header-sub { font-size: 11px; opacity: 0.9; margin-top: 2px; }
-    .hd-close { background: transparent; border: none; color: #fff; font-size: 18px; cursor: pointer; line-height: 1; }
-    .hd-messages { flex: 1; padding: 12px; overflow-y: auto; background: #f8fafc; display: flex; flex-direction: column; gap: 10px; }
-    .hd-msg { max-width: 86%; padding: 9px 12px; border-radius: 12px; font-size: 13px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
-    .hd-msg-user { align-self: flex-end; background: ${accentColor}; color: #fff; border-bottom-right-radius: 4px; }
-    .hd-msg-bot { align-self: flex-start; background: #fff; color: #0f172a; border: 1px solid #e2e8f0; border-bottom-left-radius: 4px; }
-    .hd-msg-err { align-self: flex-start; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; border-bottom-left-radius: 4px; }
-    .hd-form { display: flex; gap: 8px; padding: 10px; border-top: 1px solid #e2e8f0; background: #fff; }
-    .hd-input { flex: 1; border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 10px; font-size: 13px; outline: none; }
-    .hd-input:focus { border-color: ${accentColor}; }
-    .hd-send { background: ${accentColor}; color: #fff; border: none; border-radius: 8px; padding: 8px 14px; font-size: 13px; font-weight: 600; cursor: pointer; }
+    .hd-header { background: linear-gradient(135deg, ${accentColor} 0%, #0f172a 70%, #115e59 100%); color: #f8fafc; padding: 12px 14px; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .hd-header-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .hd-header-avatar { width: 34px; height: 34px; border-radius: 10px; background: rgba(255,255,255,0.12); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .hd-header-title { font-size: 14px; font-weight: 800; line-height: 1.2; }
+    .hd-header-sub { font-size: 11px; opacity: 0.88; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 240px; }
+    .hd-close { background: rgba(255,255,255,0.12); border: none; color: #ffffff; width: 28px; height: 28px; border-radius: 999px; font-size: 17px; cursor: pointer; line-height: 1; display: flex; align-items: center; justify-content: center; }
+    .hd-close:hover { background: rgba(255,255,255,0.22); }
+    .hd-messages { flex: 1; padding: 14px; overflow-y: auto; background: #f1f5f9; display: flex; flex-direction: column; gap: 10px; }
+    .hd-msg-wrap { display: flex; flex-direction: column; gap: 4px; max-width: 88%; }
+    .hd-wrap-user { align-self: flex-end; align-items: flex-end; }
+    .hd-wrap-bot, .hd-wrap-err { align-self: flex-start; align-items: flex-start; }
+    .hd-msg { padding: 9px 12px; border-radius: 14px; font-size: 13px; line-height: 1.45; word-break: break-word; box-shadow: 0 1px 2px rgba(15,23,42,0.06); }
+    .hd-msg-user { background: ${accentColor}; color: #f8fafc; border-bottom-right-radius: 4px; }
+    .hd-msg-bot { background: #ffffff; color: #0f172a; border: 1px solid #e2e8f0; border-bottom-left-radius: 4px; }
+    .hd-msg-bot code { background: #f1f5f9; border: 1px solid #e2e8f0; padding: 1px 4px; border-radius: 4px; font-size: 0.9em; }
+    .hd-msg-err { background: #fff1f2; color: #9f1239; border: 1px solid #fecdd3; border-bottom-left-radius: 4px; }
+    .hd-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .hd-cite { font-size: 10.5px; font-weight: 600; background: #ccfbf1; color: #115e59; padding: 2px 7px; border-radius: 999px; }
+    .hd-copy { background: transparent; border: 1px solid #cbd5e1; color: #475569; border-radius: 999px; padding: 1px 7px; font-size: 10.5px; font-weight: 600; cursor: pointer; }
+    .hd-copy:hover { border-color: ${highlightColor}; color: #0f172a; }
+    .hd-form { display: flex; gap: 8px; padding: 10px; border-top: 1px solid #e2e8f0; background: #ffffff; }
+    .hd-input { flex: 1; border: 1px solid #cbd5e1; border-radius: 10px; padding: 8px 11px; font-size: 13px; background: #f8fafc; color: #0f172a; outline: none; }
+    .hd-input:focus { border-color: ${highlightColor}; background: #ffffff; }
+    .hd-send { background: ${accentColor}; color: #ffffff; border: none; border-radius: 10px; padding: 8px 14px; font-size: 13px; font-weight: 700; cursor: pointer; }
     .hd-send:disabled { opacity: 0.6; cursor: not-allowed; }
+    .hd-sam-svg[data-mood="thinking"] { animation: hd-bob 1s ease-in-out infinite; }
+    @keyframes hd-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+    @media (prefers-reduced-motion: reduce) {
+      .hd-launcher, .hd-sam-svg[data-mood="thinking"] { animation: none !important; transition: none !important; }
+    }
   `;
   document.head.appendChild(style);
 
@@ -52,6 +134,13 @@
   const header = document.createElement("div");
   header.className = "hd-header";
 
+  const headerBrand = document.createElement("div");
+  headerBrand.className = "hd-header-brand";
+  const headerAvatar = document.createElement("div");
+  headerAvatar.className = "hd-header-avatar";
+  const headerMascot = createSamSvg(28, "greeting");
+  headerAvatar.appendChild(headerMascot);
+
   const headerInfo = document.createElement("div");
   const headerTitle = document.createElement("div");
   headerTitle.className = "hd-header-title";
@@ -62,23 +151,29 @@
   headerInfo.appendChild(headerTitle);
   headerInfo.appendChild(headerSub);
 
+  headerBrand.appendChild(headerAvatar);
+  headerBrand.appendChild(headerInfo);
+
   const closeBtn = document.createElement("button");
   closeBtn.className = "hd-close";
   closeBtn.type = "button";
   closeBtn.setAttribute("aria-label", "Close chat");
   closeBtn.textContent = "×";
-  header.appendChild(headerInfo);
+  header.appendChild(headerBrand);
   header.appendChild(closeBtn);
 
   const messagesEl = document.createElement("div");
   messagesEl.className = "hd-messages";
+  messagesEl.setAttribute("role", "log");
+  messagesEl.setAttribute("aria-live", "polite");
 
   const form = document.createElement("form");
   form.className = "hd-form";
   const input = document.createElement("input");
   input.className = "hd-input";
   input.type = "text";
-  input.placeholder = "Ask about policies, leave, or IT tickets...";
+  input.maxLength = 4000;
+  input.placeholder = "Ask Sam about policies, leave, or IT...";
   input.autocomplete = "off";
   const sendBtn = document.createElement("button");
   sendBtn.className = "hd-send";
@@ -94,7 +189,11 @@
   const launcher = document.createElement("button");
   launcher.className = "hd-launcher";
   launcher.type = "button";
-  launcher.textContent = "Helpdesk Chat";
+  launcher.setAttribute("aria-label", "Open SAMY Helpdesk chat with Sam");
+  launcher.appendChild(createSamSvg(26, "greeting"));
+  const launcherLabel = document.createElement("span");
+  launcherLabel.textContent = "Ask Sam";
+  launcher.appendChild(launcherLabel);
 
   root.appendChild(panel);
   root.appendChild(launcher);
@@ -128,24 +227,73 @@
     }
   }
 
+  function extractCitations(text) {
+    const list = [];
+    const seen = new Set();
+    String(text || "").split("\n").forEach(function (line) {
+      const m = line.match(/^\s*(?:sources?|citations?)\s*:\s*(.+)$/i);
+      if (m) {
+        m[1].split(/[;|,]/).forEach(function (part) {
+          const clean = part.trim().replace(/^[-•*]\s*/, "").replace(/[`*]/g, "");
+          if (clean && clean.length <= 80 && !seen.has(clean.toLowerCase())) {
+            seen.add(clean.toLowerCase());
+            list.push(clean);
+          }
+        });
+      }
+    });
+    return list.slice(0, 4);
+  }
+
   function appendMessage(text, kind) {
+    const wrap = document.createElement("div");
+    wrap.className = "hd-msg-wrap " + (kind === "user" ? "hd-wrap-user" : kind === "error" ? "hd-wrap-err" : "hd-wrap-bot");
+
     const bubble = document.createElement("div");
     bubble.className = "hd-msg " + (kind === "user" ? "hd-msg-user" : kind === "error" ? "hd-msg-err" : "hd-msg-bot");
     const rawText = String(text || "");
     if (kind === "bot") {
-      // Render simple markdown formatting using DOM nodes + textContent only (no raw HTML).
-      const lines = rawText.split("\n");
-      lines.forEach(function (line, idx) {
+      // Render simple markdown formatting using DOM nodes + textContent only (no raw HTML sinks).
+      rawText.split("\n").forEach(function (line, idx) {
         if (idx > 0) {
           bubble.appendChild(document.createElement("br"));
         }
-        const normalized = line.replace(/^\s*[-*]\s+/, "• ");
-        renderInlineFormatted(bubble, normalized);
+        renderInlineFormatted(bubble, line.replace(/^\s*[-*]\s+/, "• "));
       });
     } else {
       bubble.textContent = rawText;
     }
-    messagesEl.appendChild(bubble);
+    wrap.appendChild(bubble);
+
+    if (kind === "bot" && rawText.trim()) {
+      const meta = document.createElement("div");
+      meta.className = "hd-meta";
+      extractCitations(rawText).forEach(function (cite) {
+        const chip = document.createElement("span");
+        chip.className = "hd-cite";
+        chip.textContent = cite;
+        meta.appendChild(chip);
+      });
+      const copyBtn = document.createElement("button");
+      copyBtn.className = "hd-copy";
+      copyBtn.type = "button";
+      copyBtn.textContent = "Copy";
+      copyBtn.addEventListener("click", async function () {
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(rawText);
+          }
+          copyBtn.textContent = "Copied!";
+          window.setTimeout(function () { copyBtn.textContent = "Copy"; }, 1400);
+        } catch (_err) {
+          copyBtn.textContent = "Error";
+        }
+      });
+      meta.appendChild(copyBtn);
+      wrap.appendChild(meta);
+    }
+
+    messagesEl.appendChild(wrap);
     messagesEl.scrollTop = messagesEl.scrollHeight;
     return bubble;
   }
@@ -208,12 +356,14 @@
 
   async function sendChat(query, retried, requestGen) {
     const myGen = requestGen !== undefined ? requestGen : sessionGeneration;
+    setSamMood("thinking");
     if (!activeToken) {
       const tokRes = await refreshToken(myGen);
       if (tokRes.stale || myGen !== sessionGeneration) {
         return;
       }
       if (!tokRes.ok) {
+        setSamMood("error");
         appendMessage(tokRes.error || "Authentication failed.", "error");
         return;
       }
@@ -233,6 +383,7 @@
       if (myGen !== sessionGeneration) {
         return;
       }
+      setSamMood("error");
       appendMessage("Unable to reach the Helpdesk server. Please check your connection and try again.", "error");
       return;
     }
@@ -251,9 +402,11 @@
         if (tokRes.ok) {
           return sendChat(query, true, myGen);
         }
+        setSamMood("error");
         appendMessage(tokRes.error || "Your session token expired.", "error");
         return;
       }
+      setSamMood("error");
       appendMessage("Your session token has expired or is invalid. Please refresh your session.", "error");
       return;
     }
@@ -261,11 +414,13 @@
     if (resp.status === 429) {
       const retryAfter = resp.headers.get("Retry-After");
       const suffix = retryAfter ? " Try again in " + retryAfter + "s." : "";
+      setSamMood("error");
       appendMessage("Rate limit reached." + suffix, "error");
       return;
     }
 
     if (resp.status >= 500) {
+      setSamMood("error");
       appendMessage("Helpdesk service is temporarily unavailable. Please try again shortly.", "error");
       return;
     }
@@ -281,6 +436,7 @@
       if (myGen !== sessionGeneration) {
         return;
       }
+      setSamMood("error");
       appendMessage(detail, "error");
       return;
     }
@@ -292,12 +448,14 @@
       if (myGen !== sessionGeneration) {
         return;
       }
+      setSamMood("error");
       appendMessage("Received an invalid response from the Helpdesk server.", "error");
       return;
     }
     if (myGen !== sessionGeneration) {
       return;
     }
+    setSamMood("happy");
     appendMessage((data && data.response) || "", "bot");
   }
 
@@ -338,10 +496,12 @@
         activeTokenProvider = tokenProvider;
       }
       headerSub.textContent = activePersonaLabel;
+      setSamMood("greeting");
     },
     clearMessages: function () {
       sessionGeneration += 1;
       messagesEl.textContent = "";
+      setSamMood("greeting");
     },
     open: function () {
       panel.classList.add("hd-open");
