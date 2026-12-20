@@ -36,3 +36,10 @@ logs/
 .vscode/
 .idea/
 *.swp
+
+# Local skills, video outputs, and raw demo captures
+.agents/
+brag-output/
+brag-output-*/
+skills-lock.json
+docs/assets/screenshots/demo/

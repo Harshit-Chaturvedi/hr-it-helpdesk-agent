@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS employees (
     department VARCHAR(64) NOT NULL,
     role VARCHAR(32) NOT NULL,
     join_date DATE NOT NULL,
+    title VARCHAR(128) NOT NULL DEFAULT '',
+    manager_id VARCHAR(16) DEFAULT NULL,
     PRIMARY KEY (company_id, employee_id),
     UNIQUE (company_id, email)
 );
