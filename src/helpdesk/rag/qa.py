@@ -4,16 +4,41 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 from collections import OrderedDict
-from typing import Any
+from typing import Any, Literal
 
 from src.helpdesk.config import settings
 from src.helpdesk.contracts import Citation, PolicyAnswer, Retriever
 
 logger = logging.getLogger(__name__)
 
+# Offline (no-LLM) mode has no groundedness check to catch near-misses,
+# so it uses a stricter retrieval floor than live LLM mode (0.30).
+OFFLINE_SIMILARITY_THRESHOLD = 0.51
+
+GroundednessStatus = Literal["yes", "no", "rate_limit", "error"]
+
 _GROUNDEDNESS_CACHE_MAX = 512
 _GROUNDEDNESS_CACHE: OrderedDict[str, bool] = OrderedDict()
+
+
+def _normalize_groundedness_output(raw: str) -> str:
+    """Lowercase, trim whitespace/quotes/asterisks, and strip one trailing . or !."""
+    cleaned = raw.strip().lower()
+    cleaned = cleaned.strip("\"'*` ")
+    cleaned = re.sub(r"[.!]$", "", cleaned).strip()
+    return cleaned
+
+
+def _is_rate_limit_or_timeout(exc: Exception) -> bool:
+    if isinstance(exc, TimeoutError):
+        return True
+    msg = str(exc).lower()
+    return any(
+        tok in msg
+        for tok in ("429", "rate limit", "rate_limit_exceeded", "timeout", "timed out")
+    )
 
 
 def clear_groundedness_cache() -> None:
@@ -28,28 +53,24 @@ def _groundedness_cache_key(query: str, chunks: list[Any]) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
-def check_excerpt_groundedness(
+def verify_excerpt_groundedness(
     query: str,
     chunks: list[Any],
     llm: Any,
-) -> bool:
-    """Verify whether retrieved excerpts explicitly answer the question.
+) -> GroundednessStatus:
+    """Return 'yes', 'no', 'rate_limit' (rate limit / timeout), or 'error'.
 
-    Asks one strict yes/no question:
-    "Does this excerpt explicitly answer the question for the asked company,
-    role and worker type (employee, intern, contractor)?"
-
-    Treats excerpt text strictly as untrusted data and fails closed (False)
-    on any error, timeout, rate limit, or non-'yes' response.
-    Definitive yes/no verdicts are cached by (question, excerpts) hash.
+    Separates definitive model 'no' verdicts from transient failures so callers
+    can show RATE_LIMIT_NOTICE on rate limits/timeouts instead of 'I don't know'.
+    Only definitive 'yes'/'no' verdicts are cached.
     """
     if not chunks or llm is None:
-        return False
+        return "error"
 
     cache_key = _groundedness_cache_key(query, chunks)
     if cache_key in _GROUNDEDNESS_CACHE:
         _GROUNDEDNESS_CACHE.move_to_end(cache_key)
-        return _GROUNDEDNESS_CACHE[cache_key]
+        return "yes" if _GROUNDEDNESS_CACHE[cache_key] else "no"
 
     context_lines = []
     for i, c in enumerate(chunks, 1):
@@ -94,9 +115,7 @@ def check_excerpt_groundedness(
         res = invoke_with_retry(
             llm, [SystemMessage(content=sys_prompt), HumanMessage(content=user_prompt)]
         )
-        raw_text = extract_content_text(
-            res.content if hasattr(res, "content") else res
-        ).strip().lower()
+        raw_text = extract_content_text(res.content if hasattr(res, "content") else res)
     except Exception as exc:
         try:
             from src.helpdesk.agent.llm import check_and_raise_auth_error
@@ -104,21 +123,37 @@ def check_excerpt_groundedness(
             check_and_raise_auth_error(exc)
         except ImportError:
             pass
+        if _is_rate_limit_or_timeout(exc):
+            logger.warning(
+                "Groundedness check rate-limited or timed out (%s).",
+                type(exc).__name__,
+            )
+            return "rate_limit"
         logger.warning(
             "Groundedness check failed (%s); failing closed to unknown.",
             type(exc).__name__,
         )
-        return False
+        return "error"
 
-    if raw_text not in ("yes", "no"):
+    normalized = _normalize_groundedness_output(raw_text)
+    if normalized not in ("yes", "no"):
         logger.warning("Groundedness check returned non-binary output; failing closed.")
-        return False
+        return "error"
 
-    verdict = raw_text == "yes"
+    verdict = normalized == "yes"
     _GROUNDEDNESS_CACHE[cache_key] = verdict
     if len(_GROUNDEDNESS_CACHE) > _GROUNDEDNESS_CACHE_MAX:
         _GROUNDEDNESS_CACHE.popitem(last=False)
-    return verdict
+    return "yes" if verdict else "no"
+
+
+def check_excerpt_groundedness(
+    query: str,
+    chunks: list[Any],
+    llm: Any,
+) -> bool:
+    """Boolean wrapper around verify_excerpt_groundedness (fails closed on errors)."""
+    return verify_excerpt_groundedness(query, chunks, llm) == "yes"
 
 POLICY_UNKNOWN_MESSAGE = (
     "I don't know the answer to this question based on the official company HR and IT policies. "
@@ -159,7 +194,15 @@ def synthesize_policy_answer(
     context_str = "\n".join(context_lines)
 
     if llm is not None:
-        if not check_excerpt_groundedness(query, chunks, llm):
+        status = verify_excerpt_groundedness(query, chunks, llm)
+        if status == "rate_limit":
+            return PolicyAnswer(
+                answer=RATE_LIMIT_NOTICE,
+                citations=[],
+                confidence=0.0,
+                is_known=False,
+            )
+        if status != "yes":
             return PolicyAnswer(
                 answer=POLICY_UNKNOWN_MESSAGE,
                 citations=[],
@@ -265,9 +308,13 @@ def answer_policy_question(
     If retrieval confidence is lower than threshold, returns an explicit 'I don't know'
     refusal without hallucinating.
     """
-    effective_threshold = (
-        threshold if threshold is not None else settings.similarity_threshold
-    )
+    if threshold is not None:
+        effective_threshold = threshold
+    elif llm is None:
+        # Offline mode has no groundedness verifier, so require stricter similarity.
+        effective_threshold = OFFLINE_SIMILARITY_THRESHOLD
+    else:
+        effective_threshold = settings.similarity_threshold
     chunks = retriever.search(query, top_k=3)
     eligible = [c for c in chunks if c.score >= effective_threshold]
 

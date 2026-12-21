@@ -9,10 +9,13 @@ import pytest
 from src.helpdesk.config import settings
 from src.helpdesk.contracts import Chunk
 from src.helpdesk.rag.qa import (
+    OFFLINE_SIMILARITY_THRESHOLD,
     POLICY_UNKNOWN_MESSAGE,
+    RATE_LIMIT_NOTICE,
     answer_policy_question,
     check_excerpt_groundedness,
     clear_groundedness_cache,
+    verify_excerpt_groundedness,
 )
 
 # Original 22 answerable + 10 new unseen answerable questions for SAMY policies
@@ -146,40 +149,68 @@ def test_groundedness_strict_yes_no_parsing() -> None:
     clear_groundedness_cache()
     c = [_chunk("Full-time employees receive 20 days of annual leave per year.")]
 
-    llm_yes = _FakeLLM(["yes"])
-    assert check_excerpt_groundedness("annual leave days?", c, llm_yes) is True
+    for yes_raw in ("yes", "Yes.", '"yes"', "**YES**", "yes!"):
+        clear_groundedness_cache()
+        llm_yes = _FakeLLM([yes_raw])
+        assert check_excerpt_groundedness("annual leave days?", c, llm_yes) is True
 
-    clear_groundedness_cache()
-    llm_no = _FakeLLM(["no"])
-    assert check_excerpt_groundedness("intern leave?", c, llm_no) is False
+    for no_raw in ("no", "No.", "**no**", '"no"', "no!"):
+        clear_groundedness_cache()
+        llm_no = _FakeLLM([no_raw])
+        assert verify_excerpt_groundedness("intern leave?", c, llm_no) == "no"
 
-    # Non-binary answers must fail closed
-    for bad in ("maybe", "yes, because the excerpt mentions leave", "", "true"):
+    # Non-binary / longer answers must fail closed as error
+    for bad in ("maybe", "yes, because the excerpt mentions leave", "", "true", "yes.."):
         clear_groundedness_cache()
         llm_bad = _FakeLLM([bad])
-        assert check_excerpt_groundedness("annual leave?", c, llm_bad) is False
+        assert verify_excerpt_groundedness("annual leave?", c, llm_bad) == "error"
 
 
 def test_groundedness_fails_closed_on_error_timeout_and_rate_limit() -> None:
     c = [_chunk("Annual leave is 20 days per year.")]
     ret = _FakeRetriever(c)
 
+    # Rate limit and timeout return RATE_LIMIT_NOTICE (not "I don't know") and are not cached
     for err in (
         TimeoutError("timed out"),
         RuntimeError("Rate limit 429 exceeded"),
-        ValueError("malformed response"),
     ):
         clear_groundedness_cache()
-        llm = _FakeLLM([err, err, err, err])
+        llm = _FakeLLM([err] * 8)
         ans = answer_policy_question("How many annual leave days?", ret, llm=llm)
         assert ans.is_known is False
-        assert ans.answer == POLICY_UNKNOWN_MESSAGE
-        # Transient errors must NOT be cached
+        assert ans.answer == RATE_LIMIT_NOTICE
         calls_before = len(llm.calls)
         assert calls_before >= 1
         ans2 = answer_policy_question("How many annual leave days?", ret, llm=llm)
         assert ans2.is_known is False
+        assert ans2.answer == RATE_LIMIT_NOTICE
         assert len(llm.calls) > calls_before
+
+    # Generic error fails closed to POLICY_UNKNOWN_MESSAGE and is not cached
+    clear_groundedness_cache()
+    llm_err = _FakeLLM([ValueError("malformed"), ValueError("malformed")])
+    ans_err = answer_policy_question("How many annual leave days?", ret, llm=llm_err)
+    assert ans_err.is_known is False
+    assert ans_err.answer == POLICY_UNKNOWN_MESSAGE
+    calls_before = len(llm_err.calls)
+    assert calls_before >= 1
+    ans_err2 = answer_policy_question("How many annual leave days?", ret, llm=llm_err)
+    assert ans_err2.is_known is False
+    assert len(llm_err.calls) > calls_before
+
+
+def test_offline_mode_uses_stricter_0_51_floor() -> None:
+    assert OFFLINE_SIMILARITY_THRESHOLD == 0.51
+    mid_chunk = [_chunk("Annual leave is 20 days per year.", score=0.45)]
+    high_chunk = [_chunk("Annual leave is 20 days per year.", score=0.55)]
+
+    ans_mid = answer_policy_question("annual leave?", _FakeRetriever(mid_chunk), llm=None)
+    assert ans_mid.is_known is False
+    assert ans_mid.answer == POLICY_UNKNOWN_MESSAGE
+
+    ans_high = answer_policy_question("annual leave?", _FakeRetriever(high_chunk), llm=None)
+    assert ans_high.is_known is True
 
 
 def test_groundedness_caches_identical_question_and_excerpt() -> None:

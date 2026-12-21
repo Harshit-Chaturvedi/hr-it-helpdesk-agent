@@ -12,34 +12,54 @@ EMPLOYEE_ID_EXTRACTOR = re.compile(r"\b(E\d{3,6})\b", re.IGNORECASE)
 
 def _extract_target_ids_from_text(text: str, *, company_id: str) -> set[str]:
     """Extract explicit employee IDs and any full or first names from the company's directory."""
+    found_ids, _name_groups = _extract_targets_and_groups(text, company_id=company_id)
+    return found_ids
+
+
+def _extract_targets_and_groups(
+    text: str, *, company_id: str
+) -> tuple[set[str], set[str]]:
+    """Return (matched_employee_ids, matched_name_groups).
+
+    A name group is either a matched full name or a matched first name.
+    Unlike naive full-name-only short-circuiting, every full name AND every
+    distinct first name mentioned in the query is collected so mixed queries
+    like "Priya Verma's and Rohan's" produce two name groups and are denied.
+    """
     found_ids = {m.upper() for m in EMPLOYEE_ID_EXTRACTOR.findall(text)}
+    name_groups: set[str] = set()
     lowered = text.lower()
 
     employees = list_employees_db(company_id=company_id)
 
-    # Full-name matches take precedence over first-name matches so that
-    # "Priya Nair" resolves strictly to E114 and never drags in E102 ("Priya Verma").
-    full_name_ids: set[str] = set()
+    # 1. Track all full-name matches and the first names they cover.
+    covered_first_names: set[str] = set()
     for emp in employees:
         eid = emp.employee_id.upper()
-        full_name = emp.name.lower()
+        full_name = emp.name.lower().strip()
         if full_name and re.search(rf"\b{re.escape(full_name)}(?:'s|’s|s)?\b", lowered):
-            full_name_ids.add(eid)
+            found_ids.add(eid)
+            name_groups.add(f"full:{full_name}")
+            first = full_name.split()[0]
+            if first:
+                covered_first_names.add(first)
 
-    if full_name_ids:
-        found_ids.update(full_name_ids)
-        return found_ids
-
+    # 2. Track first-name matches whose first name isn't already covered by a full name.
+    #    This ensures "Priya Nair" resolves strictly to E114 (1 group),
+    #    while "Priya Verma's and Rohan's" produces 2 groups (denied!).
     for emp in employees:
         eid = emp.employee_id.upper()
-        full_name = emp.name.lower()
+        full_name = emp.name.lower().strip()
         first_name = full_name.split()[0] if full_name else ""
-        if len(first_name) >= 3 and re.search(
-            rf"\b{re.escape(first_name)}(?:'s|’s|s)?\b", lowered
+        if (
+            len(first_name) >= 3
+            and first_name not in covered_first_names
+            and re.search(rf"\b{re.escape(first_name)}(?:'s|’s|s)?\b", lowered)
         ):
             found_ids.add(eid)
+            name_groups.add(f"first:{first_name}")
 
-    return found_ids
+    return found_ids, name_groups
 
 
 class AccessControlGuard:
@@ -60,7 +80,9 @@ class AccessControlGuard:
             )
 
         try:
-            found_ids = _extract_target_ids_from_text(text, company_id=session.company_id)
+            found_ids, name_groups = _extract_targets_and_groups(
+                text, company_id=session.company_id
+            )
         except Exception:
             return (
                 False,
@@ -83,13 +105,19 @@ class AccessControlGuard:
         # Standard employee role
         if role == UserRole.EMPLOYEE:
             explicit_ids = {m.upper() for m in EMPLOYEE_ID_EXTRACTOR.findall(text)}
-            # If an ambiguous name (with no explicit ID) includes the caller themselves,
-            # let downstream disambiguation ask which employee they meant instead of
-            # leaking/denying a colleague prematurely. Server-side RBAC still blocks
-            # any colleague ID chosen on the follow-up turn.
-            if not explicit_ids and len(found_ids) > 1 and session_id in found_ids:
+            # Allow disambiguation ONLY when:
+            # - no explicit employee ID is in the query,
+            # - exactly ONE name group (one first name or one full name) was matched,
+            # - multiple employees share that group, AND
+            # - the caller themselves is in that matched group.
+            if (
+                not explicit_ids
+                and len(name_groups) == 1
+                and len(found_ids) > 1
+                and session_id in found_ids
+            ):
                 return True, "", VerdictStatus.PASSED
-            for target_id in found_ids:
+            for target_id in sorted(found_ids):
                 if target_id != session_id:
                     msg = (
                         f"Access Denied: As an employee ({session_id}), you are only "

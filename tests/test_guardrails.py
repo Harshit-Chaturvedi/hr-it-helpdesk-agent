@@ -550,3 +550,19 @@ def test_priya_disambiguation_and_spoofing_security(tmp_path, monkeypatch) -> No
     assert "Multiple employees match 'Priya'" in r6
     assert "Priya Verma (E102)" in r6
     assert "Priya Nair (E114)" in r6
+
+    # 7. E102 naming two or more people or different name groups -> ALWAYS Access Denied
+    for multi_q in (
+        "Priya's and Aarav's leave",
+        "Priya and Vikram",
+        "Priya's leave, also Deepak's",
+        "Priya Verma and Ananya Sharma",
+        "Priya Verma's and Rohan's",
+    ):
+        rm = agent.ask(
+            multi_q,
+            company_id=co,
+            employee_id="E102",
+            role=UserRole.EMPLOYEE,
+        )
+        assert "Access Denied" in rm, f"Expected Access Denied for: {multi_q}"
