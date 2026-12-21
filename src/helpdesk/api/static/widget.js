@@ -105,9 +105,11 @@
     .hd-msg-user { background: ${accentColor}; color: #f8fafc; border-bottom-right-radius: 4px; }
     .hd-msg-bot { background: #ffffff; color: #0f172a; border: 1px solid #e2e8f0; border-bottom-left-radius: 4px; }
     .hd-msg-bot code { background: #f1f5f9; border: 1px solid #e2e8f0; padding: 1px 4px; border-radius: 4px; font-size: 0.9em; }
-    .hd-table-wrap { width: 100%; overflow-x: auto; margin: 8px 0; border: 1px solid #cbd5e1; border-radius: 8px; }
-    .hd-table { width: 100%; border-collapse: collapse; font-size: 12px; line-height: 1.35; }
-    .hd-table th, .hd-table td { padding: 6px 8px; text-align: left; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+    .hd-table-wrap { width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; margin: 8px 0; border: 1px solid #cbd5e1; border-radius: 8px; }
+    .hd-table { width: 100%; min-width: 440px; border-collapse: collapse; font-size: 12px; line-height: 1.35; }
+    .hd-table th, .hd-table td { padding: 6px 8px; text-align: left; border-bottom: 1px solid #e2e8f0; vertical-align: top; overflow-wrap: normal; word-break: normal; }
+    .hd-table th.hd-col-nowrap, .hd-table td.hd-col-nowrap { white-space: nowrap; min-width: 82px; }
+    .hd-table th.hd-col-wide, .hd-table td.hd-col-wide { min-width: 180px; }
     .hd-table th { background: #f1f5f9; color: #0f172a; font-weight: 700; white-space: nowrap; }
     .hd-table tbody tr:last-child td { border-bottom: none; }
     .hd-msg-err { background: #fff1f2; color: #9f1239; border: 1px solid #fecdd3; border-bottom-left-radius: 4px; }
@@ -258,8 +260,15 @@
         table.className = "hd-table";
         const thead = document.createElement("thead");
         const hrow = document.createElement("tr");
-        headers.forEach(function (h) {
+        const colClasses = headers.map(function (h) {
+          const hLower = String(h || "").toLowerCase();
+          if (/\b(description|issue|details|notes|summary|reason|policy)\b/.test(hLower)) return "hd-col-wide";
+          if (/\b(id|ticket|priority|status|severity|sla|code|date|role|employee)\b/.test(hLower)) return "hd-col-nowrap";
+          return "";
+        });
+        headers.forEach(function (h, idx) {
           const th = document.createElement("th");
+          if (colClasses[idx]) th.className = colClasses[idx];
           renderInlineFormatted(th, h);
           hrow.appendChild(th);
         });
@@ -271,6 +280,7 @@
           const tr = document.createElement("tr");
           headers.forEach(function (_h, idx) {
             const td = document.createElement("td");
+            if (colClasses[idx]) td.className = colClasses[idx];
             renderInlineFormatted(td, cells[idx] !== undefined ? cells[idx] : "");
             tr.appendChild(td);
           });

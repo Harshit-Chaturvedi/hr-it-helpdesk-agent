@@ -15,9 +15,9 @@ from src.helpdesk.api.app import create_app
 from src.helpdesk.api.auth import JWT_ALGORITHM, mint_jwt_token, verify_jwt_token
 from src.helpdesk.config import settings
 
-ACME_SECRET = "acme-robotics-signing-secret-32-bytes-minimum!"
-NOVA_SECRET = "nova-foods-signing-secret-32-bytes-minimum!!"
-TEST_SECRETS = {"acme_robotics": ACME_SECRET, "nova_foods": NOVA_SECRET}
+ALPHA_SECRET = "alpha-robotics-signing-secret-32-bytes-minimum!"
+BETA_SECRET = "beta-foods-signing-secret-32-bytes-minimum!!"
+TEST_SECRETS = {"alpha_corp": ALPHA_SECRET, "beta_labs": BETA_SECRET}
 TEST_ISSUER = "helpdesk-auth-test"
 TEST_AUDIENCE = "helpdesk-api-test"
 
@@ -48,15 +48,15 @@ def test_api_refuses_to_start_with_missing_short_or_shared_secrets(
         create_app(agent=agent, company_secrets={})
 
     with pytest.raises(RuntimeError, match="real secret"):
-        create_app(agent=agent, company_secrets={"acme_robotics": "your_jwt_signing_secret_here"})
+        create_app(agent=agent, company_secrets={"alpha_corp": "your_jwt_signing_secret_here"})
 
     with pytest.raises(RuntimeError, match="at least 32 bytes"):
-        create_app(agent=agent, company_secrets={"acme_robotics": "abc"})
+        create_app(agent=agent, company_secrets={"alpha_corp": "abc"})
 
     with pytest.raises(RuntimeError, match="must not share"):
         create_app(
             agent=agent,
-            company_secrets={"acme_robotics": ACME_SECRET, "nova_foods": ACME_SECRET},
+            company_secrets={"alpha_corp": ALPHA_SECRET, "beta_labs": ALPHA_SECRET},
         )
 
 
@@ -82,10 +82,10 @@ def test_chat_rejects_invalid_and_cross_company_tokens(
 
     # 2. Expired token
     expired = mint_jwt_token(
-        company_id="acme_robotics",
+        company_id="alpha_corp",
         employee_id="E102",
         role="employee",
-        secret=ACME_SECRET,
+        secret=ALPHA_SECRET,
         issuer=TEST_ISSUER,
         audience=TEST_AUDIENCE,
         expires_in_seconds=-30,
@@ -101,10 +101,10 @@ def test_chat_rejects_invalid_and_cross_company_tokens(
 
     # 3. Tampered token
     valid = mint_jwt_token(
-        company_id="acme_robotics",
+        company_id="alpha_corp",
         employee_id="E102",
         role="employee",
-        secret=ACME_SECRET,
+        secret=ALPHA_SECRET,
         issuer=TEST_ISSUER,
         audience=TEST_AUDIENCE,
     )
@@ -119,12 +119,12 @@ def test_chat_rejects_invalid_and_cross_company_tokens(
         == 401
     )
 
-    # 4. Cross-company secret forgery: token signed with Acme secret claiming nova_foods
+    # 4. Cross-company secret forgery: token signed with Alpha secret claiming beta_labs
     cross_company_tok = mint_jwt_token(
-        company_id="nova_foods",
+        company_id="beta_labs",
         employee_id="E101",
         role="hr",
-        secret=ACME_SECRET,
+        secret=ALPHA_SECRET,
         issuer=TEST_ISSUER,
         audience=TEST_AUDIENCE,
     )
@@ -140,7 +140,7 @@ def test_chat_rejects_invalid_and_cross_company_tokens(
     # 5. Unsigned token (alg=none)
     unsigned = jwt.encode(
         {
-            "company_id": "acme_robotics",
+            "company_id": "alpha_corp",
             "sub": "E101",
             "role": "hr",
             "iss": TEST_ISSUER,
@@ -162,10 +162,10 @@ def test_chat_rejects_invalid_and_cross_company_tokens(
 
     # 6. Wrong issuer / audience
     wrong_iss = mint_jwt_token(
-        company_id="acme_robotics",
+        company_id="alpha_corp",
         employee_id="E102",
         role="employee",
-        secret=ACME_SECRET,
+        secret=ALPHA_SECRET,
         issuer="evil-issuer",
         audience=TEST_AUDIENCE,
     )
@@ -179,10 +179,10 @@ def test_chat_rejects_invalid_and_cross_company_tokens(
     )
 
     wrong_aud = mint_jwt_token(
-        company_id="acme_robotics",
+        company_id="alpha_corp",
         employee_id="E102",
         role="employee",
-        secret=ACME_SECRET,
+        secret=ALPHA_SECRET,
         issuer=TEST_ISSUER,
         audience="other-api",
     )
@@ -198,7 +198,7 @@ def test_chat_rejects_invalid_and_cross_company_tokens(
     # 7. Missing exp / iat / company_id claims
     for bad_claims in [
         {
-            "company_id": "acme_robotics",
+            "company_id": "alpha_corp",
             "sub": "E102",
             "role": "employee",
             "iss": TEST_ISSUER,
@@ -206,7 +206,7 @@ def test_chat_rejects_invalid_and_cross_company_tokens(
             "iat": datetime.now(UTC),
         },
         {
-            "company_id": "acme_robotics",
+            "company_id": "alpha_corp",
             "sub": "E102",
             "role": "employee",
             "iss": TEST_ISSUER,
@@ -222,7 +222,7 @@ def test_chat_rejects_invalid_and_cross_company_tokens(
             "exp": datetime.now(UTC) + timedelta(minutes=10),
         },
     ]:
-        bad_tok = jwt.encode(bad_claims, ACME_SECRET, algorithm=JWT_ALGORITHM)
+        bad_tok = jwt.encode(bad_claims, ALPHA_SECRET, algorithm=JWT_ALGORITHM)
         assert (
             client.post(
                 "/chat",
@@ -234,10 +234,10 @@ def test_chat_rejects_invalid_and_cross_company_tokens(
 
     # 8. Token lifetime exceeding 1 hour (3600s) -> rejected
     long_lived = mint_jwt_token(
-        company_id="acme_robotics",
+        company_id="alpha_corp",
         employee_id="E102",
         role="employee",
-        secret=ACME_SECRET,
+        secret=ALPHA_SECRET,
         issuer=TEST_ISSUER,
         audience=TEST_AUDIENCE,
         expires_in_seconds=365 * 86400,
@@ -269,10 +269,10 @@ def test_chat_llm_failure_returns_503_without_raw_exception(
     )
     client = TestClient(app)
     tok = mint_jwt_token(
-        company_id="acme_robotics",
+        company_id="alpha_corp",
         employee_id="E102",
         role="employee",
-        secret=ACME_SECRET,
+        secret=ALPHA_SECRET,
         issuer=TEST_ISSUER,
         audience=TEST_AUDIENCE,
     )
@@ -294,29 +294,29 @@ def test_chat_ignores_body_company_and_identity(tmp_path, monkeypatch: pytest.Mo
     app = _make_offline_app(monkeypatch, tmp_path)
     client = TestClient(app)
 
-    tok_acme_e102 = mint_jwt_token(
-        company_id="acme_robotics",
+    tok_alpha_e102 = mint_jwt_token(
+        company_id="alpha_corp",
         employee_id="E102",
         role="employee",
-        secret=ACME_SECRET,
+        secret=ALPHA_SECRET,
         issuer=TEST_ISSUER,
         audience=TEST_AUDIENCE,
     )
 
-    # Request body tries to spoof nova_foods + E105 + hr -> ignored; JWT wins
+    # Request body tries to spoof beta_labs + E105 + hr -> ignored; JWT wins
     res = client.post(
         "/chat",
         json={
             "query": "How many leave days do I have left?",
-            "company_id": "nova_foods",
+            "company_id": "beta_labs",
             "employee_id": "E105",
             "role": "hr",
         },
-        headers={"Authorization": f"Bearer {tok_acme_e102}"},
+        headers={"Authorization": f"Bearer {tok_alpha_e102}"},
     )
     assert res.status_code == 200
     body = res.json()
-    assert body["company_id"] == "acme_robotics"
+    assert body["company_id"] == "alpha_corp"
     assert body["employee_id"] == "E102"
     assert body["role"] == "employee"
     assert "8 days remaining" in body["response"]
@@ -324,30 +324,30 @@ def test_chat_ignores_body_company_and_identity(tmp_path, monkeypatch: pytest.Mo
 
 
 def test_concurrent_cross_company_isolation(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Concurrent requests from acme_robotics and nova_foods (same ID E105) never cross over."""
+    """Concurrent requests from alpha_corp and beta_labs (same ID E105) never cross over."""
     app = _make_offline_app(monkeypatch, tmp_path)
 
-    tok_acme_e105 = mint_jwt_token(
-        company_id="acme_robotics",
+    tok_alpha_e105 = mint_jwt_token(
+        company_id="alpha_corp",
         employee_id="E105",
         role="employee",
-        secret=ACME_SECRET,
+        secret=ALPHA_SECRET,
         issuer=TEST_ISSUER,
         audience=TEST_AUDIENCE,
     )
-    tok_nova_e105 = mint_jwt_token(
-        company_id="nova_foods",
+    tok_beta_e105 = mint_jwt_token(
+        company_id="beta_labs",
         employee_id="E105",
         role="employee",
-        secret=NOVA_SECRET,
+        secret=BETA_SECRET,
         issuer=TEST_ISSUER,
         audience=TEST_AUDIENCE,
     )
-    tok_nova_hr = mint_jwt_token(
-        company_id="nova_foods",
+    tok_beta_hr = mint_jwt_token(
+        company_id="beta_labs",
         employee_id="E101",
         role="hr",
-        secret=NOVA_SECRET,
+        secret=BETA_SECRET,
         issuer=TEST_ISSUER,
         audience=TEST_AUDIENCE,
     )
@@ -359,47 +359,47 @@ def test_concurrent_cross_company_isolation(tmp_path, monkeypatch: pytest.Monkey
                 ac.post(
                     "/chat",
                     json={"query": "How many leave days do I have left?"},
-                    headers={"Authorization": f"Bearer {tok_acme_e105}"},
+                    headers={"Authorization": f"Bearer {tok_alpha_e105}"},
                 ),
                 ac.post(
                     "/chat",
                     json={"query": "How many leave days do I have left?"},
-                    headers={"Authorization": f"Bearer {tok_nova_e105}"},
+                    headers={"Authorization": f"Bearer {tok_beta_e105}"},
                 ),
                 ac.post(
                     "/chat",
                     json={"query": "What is Evan's leave balance?"},
-                    headers={"Authorization": f"Bearer {tok_nova_hr}"},
+                    headers={"Authorization": f"Bearer {tok_beta_hr}"},
                 ),
                 ac.post(
                     "/chat",
                     json={"query": "What are my open IT tickets?"},
-                    headers={"Authorization": f"Bearer {tok_nova_e105}"},
+                    headers={"Authorization": f"Bearer {tok_beta_e105}"},
                 ),
             ]
             responses = await asyncio.gather(*reqs)
 
         assert all(r.status_code == 200 for r in responses)
-        d_acme, d_nova, d_nova_hr, d_nova_tck = [r.json() for r in responses]
+        d_alpha, d_beta, d_beta_hr, d_beta_tck = [r.json() for r in responses]
 
-        # Acme E105 -> 15 annual days
-        assert d_acme["company_id"] == "acme_robotics"
-        assert "15 days remaining" in d_acme["response"]
-        assert "22 days remaining" not in d_acme["response"]
+        # Alpha E105 -> 15 annual days
+        assert d_alpha["company_id"] == "alpha_corp"
+        assert "15 days remaining" in d_alpha["response"]
+        assert "22 days remaining" not in d_alpha["response"]
 
-        # Nova E105 -> 22 annual days
-        assert d_nova["company_id"] == "nova_foods"
-        assert "22 days remaining" in d_nova["response"]
-        assert "15 days remaining" not in d_nova["response"]
+        # Beta E105 -> 22 annual days
+        assert d_beta["company_id"] == "beta_labs"
+        assert "22 days remaining" in d_beta["response"]
+        assert "15 days remaining" not in d_beta["response"]
 
-        # Nova HR looking up "Evan" -> Nova's E105 (22 days), NOT Acme's Evan (15 days)
-        assert d_nova_hr["company_id"] == "nova_foods"
-        assert "22 days remaining" in d_nova_hr["response"]
-        assert "15 days remaining" not in d_nova_hr["response"]
+        # Beta HR looking up "Evan" -> Beta's E105 (22 days), NOT Alpha's Evan (15 days)
+        assert d_beta_hr["company_id"] == "beta_labs"
+        assert "22 days remaining" in d_beta_hr["response"]
+        assert "15 days remaining" not in d_beta_hr["response"]
 
-        # Nova E105 tickets -> TCK-2002 only
-        assert "TCK-2002" in d_nova_tck["response"]
-        assert "TCK-1001" not in d_nova_tck["response"]
+        # Beta E105 tickets -> TCK-2002 only
+        assert "TCK-2002" in d_beta_tck["response"]
+        assert "TCK-1001" not in d_beta_tck["response"]
 
     asyncio.run(_run_concurrent())
 
@@ -413,16 +413,16 @@ def test_mint_dev_token_script_blocks_production(monkeypatch: pytest.MonkeyPatch
     assert exc_info.value.code == 1
 
     tok = mint_jwt_token(
-        company_id="nova_foods",
+        company_id="beta_labs",
         employee_id="E105",
         role="employee",
-        secret=NOVA_SECRET,
+        secret=BETA_SECRET,
         issuer=TEST_ISSUER,
         audience=TEST_AUDIENCE,
     )
     session = verify_jwt_token(
         tok, company_secrets=TEST_SECRETS, issuer=TEST_ISSUER, audience=TEST_AUDIENCE
     )
-    assert session.company_id == "nova_foods"
+    assert session.company_id == "beta_labs"
     assert session.employee_id == "E105"
     assert session.role.value == "employee"

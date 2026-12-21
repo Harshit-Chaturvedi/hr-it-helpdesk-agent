@@ -120,7 +120,7 @@ def main() -> None:
         "--company",
         type=str,
         required=True,
-        help="Company/tenant ID (e.g., acme_robotics, nova_foods)",
+        help="Company/tenant ID (e.g., samy_web_technologies)",
     )
     parser.add_argument(
         "--user",

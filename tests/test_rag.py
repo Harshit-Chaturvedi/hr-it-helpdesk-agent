@@ -103,41 +103,41 @@ def test_per_company_retriever_isolation() -> None:
     """Each company has its own collection and cross-company search fails closed."""
     import pytest
 
-    acme = ChromaRetriever(in_memory=True, company_id="acme_robotics")
-    nova = ChromaRetriever(in_memory=True, company_id="nova_foods")
-    assert acme.collection_name == "policies_acme_robotics"
-    assert nova.collection_name == "policies_nova_foods"
+    alpha = ChromaRetriever(in_memory=True, company_id="alpha_corp")
+    beta = ChromaRetriever(in_memory=True, company_id="beta_labs")
+    assert alpha.collection_name == "policies_alpha_corp"
+    assert beta.collection_name == "policies_beta_labs"
 
-    acme.add_chunks(
+    alpha.add_chunks(
         [
             Chunk(
                 chunk_id="a1",
                 source="leave_policy.md",
                 section="Annual Leave",
-                text="Acme Robotics employees accrue 18 days of annual leave.",
+                text="Alpha Corp employees accrue 18 days of annual leave.",
             )
         ]
     )
-    nova.add_chunks(
+    beta.add_chunks(
         [
             Chunk(
                 chunk_id="n1",
                 source="food_safety_policy.md",
                 section="Cold Storage",
-                text="Nova Foods cold-storage staff must wear thermal PPE.",
+                text="Beta Labs cold-storage staff must wear thermal PPE.",
             )
         ]
     )
 
-    acme_res = acme.search("cold storage thermal PPE", top_k=2)
-    assert all("Nova Foods" not in c.text for c in acme_res)
+    alpha_res = alpha.search("cold storage thermal PPE", top_k=2)
+    assert all("Beta Labs" not in c.text for c in alpha_res)
 
-    nova_res = nova.search("cold storage thermal PPE", top_k=2)
-    assert len(nova_res) == 1
-    assert "Nova Foods" in nova_res[0].text
+    beta_res = beta.search("cold storage thermal PPE", top_k=2)
+    assert len(beta_res) == 1
+    assert "Beta Labs" in beta_res[0].text
 
     with pytest.raises(ValueError, match="Cross-company"):
-        acme.search("annual leave", company_id="nova_foods")
+        alpha.search("annual leave", company_id="beta_labs")
 
     with pytest.raises(ValueError, match="company_id is required"):
         ChromaRetriever(in_memory=True)

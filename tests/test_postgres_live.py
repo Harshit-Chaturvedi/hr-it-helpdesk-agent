@@ -39,7 +39,7 @@ def _reset_test_schema(url: str) -> None:
 
 
 def _seed_two_company_rows_postgres(url: str) -> None:
-    """Insert synthetic acme_robotics + nova_foods rows into the test DB only."""
+    """Insert synthetic alpha_corp + beta_labs rows into the test DB only."""
     with psycopg.connect(url, connect_timeout=3) as conn, conn.cursor() as cur:
         cur.executemany(
             """
@@ -48,8 +48,8 @@ def _seed_two_company_rows_postgres(url: str) -> None:
             ON CONFLICT (company_id) DO NOTHING
             """,
             [
-                ("acme_robotics", "Acme Robotics", "2026-01-01 00:00:00"),
-                ("nova_foods", "Nova Foods", "2026-01-01 00:00:00"),
+                ("alpha_corp", "Alpha Corp", "2026-01-01 00:00:00"),
+                ("beta_labs", "Beta Labs", "2026-01-01 00:00:00"),
             ],
         )
         cur.executemany(
@@ -61,7 +61,7 @@ def _seed_two_company_rows_postgres(url: str) -> None:
             """,
             [
                 (
-                    "acme_robotics",
+                    "alpha_corp",
                     "E102",
                     "Bob Martin",
                     "bob.martin@example.com",
@@ -70,10 +70,10 @@ def _seed_two_company_rows_postgres(url: str) -> None:
                     "2022-06-01",
                 ),
                 (
-                    "nova_foods",
+                    "beta_labs",
                     "E102",
                     "Bob Chen",
-                    "bob.chen@novafoods.example.com",
+                    "bob.chen@betalabs.example.com",
                     "Supply Chain",
                     "employee",
                     "2022-04-12",
@@ -88,8 +88,8 @@ def _seed_two_company_rows_postgres(url: str) -> None:
             ON CONFLICT (company_id, employee_id) DO NOTHING
             """,
             [
-                ("acme_robotics", "E102", 8, 5, 2, "2026-11-15 14:30:00"),
-                ("nova_foods", "E102", 19, 7, 3, "2026-11-10 10:00:00"),
+                ("alpha_corp", "E102", 8, 5, 2, "2026-11-15 14:30:00"),
+                ("beta_labs", "E102", 19, 7, 3, "2026-11-10 10:00:00"),
             ],
         )
         cur.executemany(
@@ -102,7 +102,7 @@ def _seed_two_company_rows_postgres(url: str) -> None:
             """,
             [
                 (
-                    "acme_robotics",
+                    "alpha_corp",
                     "TCK-9001",
                     "E102",
                     "Hardware",
@@ -112,7 +112,7 @@ def _seed_two_company_rows_postgres(url: str) -> None:
                     "2026-11-18 10:20:00",
                 ),
                 (
-                    "nova_foods",
+                    "beta_labs",
                     "TCK-9002",
                     "E102",
                     "Hardware",
@@ -158,14 +158,14 @@ def test_postgres_schema_seed_and_all_queries() -> None:
 
     # Cross-company query isolation with synthetic two-company rows in test DB
     _seed_two_company_rows_postgres(test_url)
-    acme_e102 = get_employee_profile_db("E102", company_id="acme_robotics", db=db)
-    nova_e102 = get_employee_profile_db("E102", company_id="nova_foods", db=db)
-    assert acme_e102 is not None and acme_e102.name == "Bob Martin"
-    assert nova_e102 is not None and nova_e102.name == "Bob Chen"
-    acme_leave = get_leave_balance_db("E102", company_id="acme_robotics", db=db)
-    nova_leave = get_leave_balance_db("E102", company_id="nova_foods", db=db)
-    assert acme_leave is not None and acme_leave.annual_leave == 8
-    assert nova_leave is not None and nova_leave.annual_leave == 19
+    alpha_e102 = get_employee_profile_db("E102", company_id="alpha_corp", db=db)
+    beta_e102 = get_employee_profile_db("E102", company_id="beta_labs", db=db)
+    assert alpha_e102 is not None and alpha_e102.name == "Bob Martin"
+    assert beta_e102 is not None and beta_e102.name == "Bob Chen"
+    alpha_leave = get_leave_balance_db("E102", company_id="alpha_corp", db=db)
+    beta_leave = get_leave_balance_db("E102", company_id="beta_labs", db=db)
+    assert alpha_leave is not None and alpha_leave.annual_leave == 8
+    assert beta_leave is not None and beta_leave.annual_leave == 19
 
 
 @pytest.mark.postgres
@@ -271,15 +271,15 @@ def test_postgres_delete_employee_and_company_isolates_other_companies() -> None
     _seed_two_company_rows_postgres(test_url)
 
     db = DatabaseManager(database_url=test_url, use_sqlite_fallback=False)
-    emp_res = delete_employee_data_db("E102", company_id="acme_robotics", db=db)
+    emp_res = delete_employee_data_db("E102", company_id="alpha_corp", db=db)
     assert emp_res["employees_deleted"] == 1
-    assert get_employee_profile_db("E102", company_id="acme_robotics", db=db) is None
-    assert get_employee_profile_db("E102", company_id="nova_foods", db=db) is not None
+    assert get_employee_profile_db("E102", company_id="alpha_corp", db=db) is None
+    assert get_employee_profile_db("E102", company_id="beta_labs", db=db) is not None
 
-    co_res = delete_company_data_db(company_id="acme_robotics", db=db)
+    co_res = delete_company_data_db(company_id="alpha_corp", db=db)
     assert co_res["companies_deleted"] == 1
-    assert list_employees_db(company_id="acme_robotics", db=db) == []
-    assert len(list_employees_db(company_id="nova_foods", db=db)) == 1
+    assert list_employees_db(company_id="alpha_corp", db=db) == []
+    assert len(list_employees_db(company_id="beta_labs", db=db)) == 1
     assert len(list_employees_db(company_id="samy_web_technologies", db=db)) == 30
 
 

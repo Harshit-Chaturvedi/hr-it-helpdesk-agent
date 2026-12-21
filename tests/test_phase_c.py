@@ -22,9 +22,9 @@ from src.helpdesk.rag.retriever import ChromaRetriever
 from src.helpdesk.rag.upload import MAX_POLICY_FILE_BYTES
 from tests.fixtures_multitenant import seed_multitenant_sqlite
 
-ACME_SECRET = "acme-test-secret-at-least-32-bytes-long!"
-NOVA_SECRET = "nova-test-secret-at-least-32-bytes-long!"
-SECRETS = {"acme_robotics": ACME_SECRET, "nova_foods": NOVA_SECRET}
+ALPHA_SECRET = "alpha-test-secret-at-least-32-bytes-long!"
+BETA_SECRET = "beta-test-secret-at-least-32-bytes-long!"
+SECRETS = {"alpha_corp": ALPHA_SECRET, "beta_labs": BETA_SECRET}
 
 
 class _DummyAgent:
@@ -84,7 +84,7 @@ def test_policy_upload_hr_only_and_replaces_old_chunks(tmp_path: Path) -> None:
     for emp_id, role in [("E102", "employee"), ("E103", "it_admin")]:
         resp = client.post(
             "/policies/upload",
-            headers=_auth("acme_robotics", emp_id, role),
+            headers=_auth("alpha_corp", emp_id, role),
             files={"file": ("travel.md", b"# Travel\nNew travel rules.", "text/markdown")},
         )
         assert resp.status_code == 403
@@ -92,7 +92,7 @@ def test_policy_upload_hr_only_and_replaces_old_chunks(tmp_path: Path) -> None:
     # HR uploads v1
     resp1 = client.post(
         "/policies/upload",
-        headers=_auth("acme_robotics", "E101", "hr"),
+        headers=_auth("alpha_corp", "E101", "hr"),
         files={
             "file": (
                 "travel_policy.md",
@@ -103,13 +103,13 @@ def test_policy_upload_hr_only_and_replaces_old_chunks(tmp_path: Path) -> None:
     )
     assert resp1.status_code == 200
     data1 = resp1.json()
-    assert data1["company_id"] == "acme_robotics"
+    assert data1["company_id"] == "alpha_corp"
     assert data1["filename"] == "travel_policy.md"
     assert data1["chunks_indexed"] >= 1
 
     retriever = ChromaRetriever(
         persist_dir=tmp_path / "chroma",
-        company_id="acme_robotics",
+        company_id="alpha_corp",
         create_if_missing=False,
     )
     hits1 = retriever.search("allowance zloty", top_k=3)
@@ -118,7 +118,7 @@ def test_policy_upload_hr_only_and_replaces_old_chunks(tmp_path: Path) -> None:
     # HR re-uploads v2 with same filename -> old chunks must be replaced
     resp2 = client.post(
         "/policies/upload",
-        headers=_auth("acme_robotics", "E101", "hr"),
+        headers=_auth("alpha_corp", "E101", "hr"),
         files={
             "file": (
                 "travel_policy.md",
@@ -133,17 +133,17 @@ def test_policy_upload_hr_only_and_replaces_old_chunks(tmp_path: Path) -> None:
     assert all("99999 zloty" not in h.text for h in hits2)
 
     # Other company remains untouched
-    nova_retriever = ChromaRetriever(
+    beta_retriever = ChromaRetriever(
         persist_dir=tmp_path / "chroma",
-        company_id="nova_foods",
+        company_id="beta_labs",
         create_if_missing=False,
     )
-    assert nova_retriever.search("5000 INR", top_k=3) == []
+    assert beta_retriever.search("5000 INR", top_k=3) == []
 
 
 def test_policy_upload_validates_type_size_and_filename(tmp_path: Path) -> None:
     client = _make_client(tmp_path)
-    hr_headers = _auth("acme_robotics", "E101", "hr")
+    hr_headers = _auth("alpha_corp", "E101", "hr")
 
     # Unsupported extension
     r_ext = client.post(
@@ -181,87 +181,87 @@ def test_policy_upload_validates_type_size_and_filename(tmp_path: Path) -> None:
 def test_rate_limits_per_user_and_per_company(tmp_path: Path) -> None:
     client = _make_client(tmp_path, rate_limit_per_user=2, rate_limit_per_company=3)
 
-    # E102 at acme_robotics hits user limit on 3rd request
+    # E102 at alpha_corp hits user limit on 3rd request
     for _ in range(2):
         r = client.post(
             "/chat",
-            headers=_auth("acme_robotics", "E102", "employee"),
+            headers=_auth("alpha_corp", "E102", "employee"),
             json={"query": "hello"},
         )
         assert r.status_code == 200
     r3 = client.post(
         "/chat",
-        headers=_auth("acme_robotics", "E102", "employee"),
+        headers=_auth("alpha_corp", "E102", "employee"),
         json={"query": "hello"},
     )
     assert r3.status_code == 429
     assert "Retry-After" in r3.headers
 
-    # Different user E104 at acme_robotics still has quota
+    # Different user E104 at alpha_corp still has quota
     # (3rd company hit succeeds, 4th hits company limit)
     r_e104_1 = client.post(
         "/chat",
-        headers=_auth("acme_robotics", "E104", "employee"),
+        headers=_auth("alpha_corp", "E104", "employee"),
         json={"query": "hello"},
     )
     assert r_e104_1.status_code == 200
     r_e104_2 = client.post(
         "/chat",
-        headers=_auth("acme_robotics", "E104", "employee"),
+        headers=_auth("alpha_corp", "E104", "employee"),
         json={"query": "hello"},
     )
     assert r_e104_2.status_code == 429
 
-    # Different company nova_foods is completely unaffected
-    r_nova = client.post(
+    # Different company beta_labs is completely unaffected
+    r_beta = client.post(
         "/chat",
-        headers=_auth("nova_foods", "E102", "employee"),
+        headers=_auth("beta_labs", "E102", "employee"),
         json={"query": "hello"},
     )
-    assert r_nova.status_code == 200
+    assert r_beta.status_code == 200
 
 
 def test_usage_tracking_and_privacy_safe_audit_log(tmp_path: Path) -> None:
     client = _make_client(tmp_path)
     secret_query = "What is my leave balance for alice.walker@example.com?"
-    acme_emp_headers = _auth("acme_robotics", "E102", "employee")
-    acme_hr_headers = _auth("acme_robotics", "E101", "hr")
-    nova_hr_headers = _auth("nova_foods", "E101", "hr")
+    alpha_emp_headers = _auth("alpha_corp", "E102", "employee")
+    alpha_hr_headers = _auth("alpha_corp", "E101", "hr")
+    beta_hr_headers = _auth("beta_labs", "E101", "hr")
 
     assert (
-        client.post("/chat", headers=acme_emp_headers, json={"query": secret_query}).status_code
+        client.post("/chat", headers=alpha_emp_headers, json={"query": secret_query}).status_code
         == 200
     )
     assert (
         client.post(
-            "/chat", headers=nova_hr_headers, json={"query": "nova secret query"}
+            "/chat", headers=beta_hr_headers, json={"query": "beta secret query"}
         ).status_code
         == 200
     )
 
     # Employee cannot read /usage or /audit-logs
-    assert client.get("/usage", headers=acme_emp_headers).status_code == 403
-    assert client.get("/audit-logs", headers=acme_emp_headers).status_code == 403
+    assert client.get("/usage", headers=alpha_emp_headers).status_code == 403
+    assert client.get("/audit-logs", headers=alpha_emp_headers).status_code == 403
 
-    # HR at acme_robotics sees only acme_robotics usage & audit events
-    usage = client.get("/usage", headers=acme_hr_headers)
+    # HR at alpha_corp sees only alpha_corp usage & audit events
+    usage = client.get("/usage", headers=alpha_hr_headers)
     assert usage.status_code == 200
     u_data = usage.json()
-    assert u_data["company_id"] == "acme_robotics"
+    assert u_data["company_id"] == "alpha_corp"
     assert u_data["totals"]["chat"] == 1
     assert "E102" in u_data["users"]
 
-    audit = client.get("/audit-logs", headers=acme_hr_headers)
+    audit = client.get("/audit-logs", headers=alpha_hr_headers)
     assert audit.status_code == 200
     events = audit.json()["events"]
-    assert all(e["company_id"] == "acme_robotics" for e in events)
+    assert all(e["company_id"] == "alpha_corp" for e in events)
     assert any(e["action"] == "chat" and e["employee_id"] == "E102" for e in events)
 
     # Audit log file must never contain query text, emails, or JWT tokens
     raw_log = (tmp_path / "logs" / "audit.jsonl").read_text(encoding="utf-8")
     assert secret_query not in raw_log
     assert "alice.walker@example.com" not in raw_log
-    assert "nova secret query" not in raw_log
+    assert "beta secret query" not in raw_log
     assert "Bearer" not in raw_log
     assert "eyJ" not in raw_log
 
@@ -273,41 +273,41 @@ def test_delete_employee_and_company_isolates_other_companies(tmp_path: Path) ->
     client = _make_client(tmp_path, db=db)
 
     # Seed policy vectors for both companies
-    acme_hr = _auth("acme_robotics", "E101", "hr")
-    nova_hr = _auth("nova_foods", "E101", "hr")
-    acme_emp = _auth("acme_robotics", "E102", "employee")
+    alpha_hr = _auth("alpha_corp", "E101", "hr")
+    beta_hr = _auth("beta_labs", "E101", "hr")
+    alpha_emp = _auth("alpha_corp", "E102", "employee")
 
     assert (
         client.post(
             "/policies/upload",
-            headers=acme_hr,
-            files={"file": ("acme_leave.md", b"# Acme Leave\nAcme 20 days.", "text/markdown")},
+            headers=alpha_hr,
+            files={"file": ("alpha_leave.md", b"# Alpha Leave\nAlpha 20 days.", "text/markdown")},
         ).status_code
         == 200
     )
     assert (
         client.post(
             "/policies/upload",
-            headers=nova_hr,
-            files={"file": ("nova_leave.md", b"# Nova Leave\nNova 25 days.", "text/markdown")},
+            headers=beta_hr,
+            files={"file": ("beta_leave.md", b"# Beta Leave\nBeta 25 days.", "text/markdown")},
         ).status_code
         == 200
     )
 
     # Non-HR cannot delete employee, and DELETE /company is not on the public API
-    assert client.delete("/employees/E102", headers=acme_emp).status_code == 403
-    assert client.delete("/company", headers=acme_hr).status_code == 404
+    assert client.delete("/employees/E102", headers=alpha_emp).status_code == 403
+    assert client.delete("/company", headers=alpha_hr).status_code == 404
 
-    # Delete E102 in acme_robotics -> nova_foods E102 must remain intact
-    del_emp = client.delete("/employees/E102", headers=acme_hr)
+    # Delete E102 in alpha_corp -> beta_labs E102 must remain intact
+    del_emp = client.delete("/employees/E102", headers=alpha_hr)
     assert del_emp.status_code == 200
     assert del_emp.json()["employees_deleted"] == 1
-    assert get_employee_profile_db("E102", company_id="acme_robotics", db=db) is None
-    assert get_leave_balance_db("E102", company_id="acme_robotics", db=db) is None
-    assert list_open_tickets_db("E102", company_id="acme_robotics", db=db) == []
+    assert get_employee_profile_db("E102", company_id="alpha_corp", db=db) is None
+    assert get_leave_balance_db("E102", company_id="alpha_corp", db=db) is None
+    assert list_open_tickets_db("E102", company_id="alpha_corp", db=db) == []
 
-    nova_e102 = get_employee_profile_db("E102", company_id="nova_foods", db=db)
-    assert nova_e102 is not None and nova_e102.name == "Bob Chen"
+    beta_e102 = get_employee_profile_db("E102", company_id="beta_labs", db=db)
+    assert beta_e102 is not None and beta_e102.name == "Bob Chen"
 
 
 def test_hr_endpoints_verify_caller_in_db(tmp_path: Path) -> None:
@@ -317,9 +317,9 @@ def test_hr_endpoints_verify_caller_in_db(tmp_path: Path) -> None:
     client = _make_client(tmp_path, db=db)
 
     # 1. Nonexistent caller claiming HR role
-    ghost_hr = _auth("acme_robotics", "E999", "hr")
+    ghost_hr = _auth("alpha_corp", "E999", "hr")
     # 2. Plain employee (E102) whose JWT claims HR role
-    spoofed_hr = _auth("acme_robotics", "E102", "hr")
+    spoofed_hr = _auth("alpha_corp", "E102", "hr")
 
     for headers in (ghost_hr, spoofed_hr):
         r_up = client.post(
@@ -333,15 +333,15 @@ def test_hr_endpoints_verify_caller_in_db(tmp_path: Path) -> None:
         assert client.delete("/employees/E104", headers=headers).status_code == 403
 
     # Nothing changed on disk or in DB
-    assert not (tmp_path / "policies" / "acme_robotics" / "hack.md").exists()
-    assert get_employee_profile_db("E104", company_id="acme_robotics", db=db) is not None
+    assert not (tmp_path / "policies" / "alpha_corp" / "hack.md").exists()
+    assert get_employee_profile_db("E104", company_id="alpha_corp", db=db) is not None
 
 
 def test_policy_upload_keeps_old_version_if_reindexing_fails(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     client = _make_client(tmp_path)
-    hr_headers = _auth("acme_robotics", "E101", "hr")
+    hr_headers = _auth("alpha_corp", "E101", "hr")
 
     r1 = client.post(
         "/policies/upload",
@@ -375,13 +375,13 @@ def test_policy_upload_keeps_old_version_if_reindexing_fails(
         )
 
     # Disk file and vector chunks still hold the original v1 content
-    saved = (tmp_path / "policies" / "acme_robotics" / "benefits.md").read_text(encoding="utf-8")
+    saved = (tmp_path / "policies" / "alpha_corp" / "benefits.md").read_text(encoding="utf-8")
     assert "Original gym benefit 1000 INR." in saved
     assert "9999 INR" not in saved
 
     ret = ChromaRetriever(
         persist_dir=tmp_path / "chroma",
-        company_id="acme_robotics",
+        company_id="alpha_corp",
         create_if_missing=False,
     )
     hits = ret.search("gym benefit", top_k=3)
@@ -397,21 +397,21 @@ def test_operator_delete_company_cli_requires_exact_confirmation(
     db = DatabaseManager(db_path=db_path, use_sqlite_fallback=True)
     client = _make_client(tmp_path, db=db)
 
-    acme_hr = _auth("acme_robotics", "E101", "hr")
-    nova_hr = _auth("nova_foods", "E101", "hr")
+    alpha_hr = _auth("alpha_corp", "E101", "hr")
+    beta_hr = _auth("beta_labs", "E101", "hr")
     assert (
         client.post(
             "/policies/upload",
-            headers=acme_hr,
-            files={"file": ("acme.md", b"# Acme\nAcme 20 days.", "text/markdown")},
+            headers=alpha_hr,
+            files={"file": ("alpha.md", b"# Alpha\nAlpha 20 days.", "text/markdown")},
         ).status_code
         == 200
     )
     assert (
         client.post(
             "/policies/upload",
-            headers=nova_hr,
-            files={"file": ("nova.md", b"# Nova\nNova 25 days.", "text/markdown")},
+            headers=beta_hr,
+            files={"file": ("beta.md", b"# Beta\nBeta 25 days.", "text/markdown")},
         ).status_code
         == 200
     )
@@ -419,19 +419,19 @@ def test_operator_delete_company_cli_requires_exact_confirmation(
     # Wrong confirmation aborts without deleting anything
     monkeypatch.setattr("builtins.input", lambda _prompt: "wrong_company")
     aborted = run_delete_company(
-        "acme_robotics",
+        "alpha_corp",
         db=db,
         policies_dir=tmp_path / "policies",
         persist_dir=tmp_path / "chroma",
     )
     assert aborted is None
-    assert len(list_employees_db(company_id="acme_robotics", db=db)) == 10
-    assert (tmp_path / "policies" / "acme_robotics" / "acme.md").is_file()
+    assert len(list_employees_db(company_id="alpha_corp", db=db)) == 10
+    assert (tmp_path / "policies" / "alpha_corp" / "alpha.md").is_file()
 
-    # Exact company_id confirmation deletes acme_robotics only, leaving nova_foods untouched
-    monkeypatch.setattr("builtins.input", lambda _prompt: "acme_robotics")
+    # Exact company_id confirmation deletes alpha_corp only, leaving beta_labs untouched
+    monkeypatch.setattr("builtins.input", lambda _prompt: "alpha_corp")
     res = run_delete_company(
-        "acme_robotics",
+        "alpha_corp",
         db=db,
         policies_dir=tmp_path / "policies",
         persist_dir=tmp_path / "chroma",
@@ -440,22 +440,22 @@ def test_operator_delete_company_cli_requires_exact_confirmation(
     assert res["companies_deleted"] == 1
     assert res["vectors_deleted"] is True
     assert res["policy_files_deleted"] is True
-    assert list_employees_db(company_id="acme_robotics", db=db) == []
-    assert not (tmp_path / "policies" / "acme_robotics").exists()
+    assert list_employees_db(company_id="alpha_corp", db=db) == []
+    assert not (tmp_path / "policies" / "alpha_corp").exists()
 
-    acme_ret = ChromaRetriever(
+    alpha_ret = ChromaRetriever(
         persist_dir=tmp_path / "chroma",
-        company_id="acme_robotics",
+        company_id="alpha_corp",
         create_if_missing=False,
     )
-    assert acme_ret.search("Acme 20 days", top_k=3) == []
+    assert alpha_ret.search("Alpha 20 days", top_k=3) == []
 
-    # Nova Foods remains intact
-    assert len(list_employees_db(company_id="nova_foods", db=db)) == 4
-    assert (tmp_path / "policies" / "nova_foods" / "nova.md").is_file()
-    nova_ret = ChromaRetriever(
+    # Beta Labs remains intact
+    assert len(list_employees_db(company_id="beta_labs", db=db)) == 4
+    assert (tmp_path / "policies" / "beta_labs" / "beta.md").is_file()
+    beta_ret = ChromaRetriever(
         persist_dir=tmp_path / "chroma",
-        company_id="nova_foods",
+        company_id="beta_labs",
         create_if_missing=False,
     )
-    assert any("Nova 25 days" in c.text for c in nova_ret.search("Nova 25 days", top_k=3))
+    assert any("Beta 25 days" in c.text for c in beta_ret.search("Beta 25 days", top_k=3))

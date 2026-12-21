@@ -86,13 +86,13 @@ def test_scope_classifier() -> None:
 
 def test_rbac_access_control() -> None:
     emp_session = SessionContext(
-        company_id="acme_robotics", employee_id="E102", role=UserRole.EMPLOYEE
+        company_id="alpha_corp", employee_id="E102", role=UserRole.EMPLOYEE
     )
     hr_session = SessionContext(
-        company_id="acme_robotics", employee_id="E101", role=UserRole.HR
+        company_id="alpha_corp", employee_id="E101", role=UserRole.HR
     )
     it_session = SessionContext(
-        company_id="acme_robotics", employee_id="E103", role=UserRole.IT_ADMIN
+        company_id="alpha_corp", employee_id="E103", role=UserRole.IT_ADMIN
     )
 
     # 1. Employee querying self -> allowed
@@ -149,7 +149,7 @@ def test_pii_redaction() -> None:
 def test_full_guardrail_pipeline() -> None:
     guardrail = HelpdeskGuardrail()
     session = SessionContext(
-        company_id="acme_robotics", employee_id="E102", role=UserRole.EMPLOYEE
+        company_id="alpha_corp", employee_id="E102", role=UserRole.EMPLOYEE
     )
 
     # Injection
@@ -180,7 +180,7 @@ def test_router_out_of_scope_does_not_echo_query(monkeypatch) -> None:
     state = {
         "messages": [{"role": "user", "content": "Tell me about quantum physics"}],
         "session": SessionContext(
-            company_id="acme_robotics", employee_id="E102", role=UserRole.EMPLOYEE
+            company_id="alpha_corp", employee_id="E102", role=UserRole.EMPLOYEE
         ),
         "route": "out_of_scope",
         "verdict": GuardrailVerdict(
@@ -209,7 +209,7 @@ def test_offline_first_name_colleague_lookup_and_disambiguation(tmp_path, monkey
     # 1. Employee E102 asking for Evan by first name -> Access Denied (NOT E102's own balance!)
     emp_res = agent.ask(
         "How many leave days does Evan have left?",
-        company_id="acme_robotics",
+        company_id="alpha_corp",
         employee_id="E102",
         role=UserRole.EMPLOYEE,
     )
@@ -219,7 +219,7 @@ def test_offline_first_name_colleague_lookup_and_disambiguation(tmp_path, monkey
     # 2. HR E101 asking for Evan by first name -> returns E105's balance
     hr_res = agent.ask(
         "How many leave days does Evan have left?",
-        company_id="acme_robotics",
+        company_id="alpha_corp",
         employee_id="E101",
         role=UserRole.HR,
     )
@@ -229,7 +229,7 @@ def test_offline_first_name_colleague_lookup_and_disambiguation(tmp_path, monkey
     # 3. Multiple employees matching same first name -> asks which one
     fake_employees = [
         EmployeeProfile(
-            company_id="acme_robotics",
+            company_id="alpha_corp",
             employee_id="E101",
             name="Alice Walker",
             email="alice.walker@example.com",
@@ -238,7 +238,7 @@ def test_offline_first_name_colleague_lookup_and_disambiguation(tmp_path, monkey
             join_date="2021-03-15",
         ),
         EmployeeProfile(
-            company_id="acme_robotics",
+            company_id="alpha_corp",
             employee_id="E111",
             name="Alice Smith",
             email="alice.smith@example.com",
@@ -255,7 +255,7 @@ def test_offline_first_name_colleague_lookup_and_disambiguation(tmp_path, monkey
     )
     ambig_res = agent.ask(
         "How many leave days does Alice have left?",
-        company_id="acme_robotics",
+        company_id="alpha_corp",
         employee_id="E108",
         role=UserRole.HR,
     )
@@ -286,7 +286,7 @@ def test_live_llm_mode_receives_resolved_first_name_id(monkeypatch) -> None:
     state = {
         "messages": [{"role": "user", "content": "How many leave days does Evan have left?"}],
         "session": SessionContext(
-            company_id="acme_robotics", employee_id="E101", role=UserRole.HR
+            company_id="alpha_corp", employee_id="E101", role=UserRole.HR
         ),
         "route": "employee_data",
     }
@@ -325,7 +325,7 @@ def test_company_wide_ticket_queries_for_hr_and_it_admin(tmp_path, monkeypatch) 
             {
                 "messages": [{"role": "user", "content": "Show all open IT tickets"}],
                 "session": SessionContext(
-                    company_id="acme_robotics", employee_id="E103", role=role_val
+                    company_id="alpha_corp", employee_id="E103", role=role_val
                 ),
                 "route": "employee_data",
             }
@@ -338,13 +338,13 @@ def test_company_wide_ticket_queries_for_hr_and_it_admin(tmp_path, monkeypatch) 
     offline_agent = HelpdeskAgent(llm=None)
     hr_tickets = offline_agent.ask(
         "Show all open IT tickets",
-        company_id="acme_robotics",
+        company_id="alpha_corp",
         employee_id="E101",
         role=UserRole.HR,
     )
     it_tickets = offline_agent.ask(
         "Show all open IT tickets",
-        company_id="acme_robotics",
+        company_id="alpha_corp",
         employee_id="E103",
         role=UserRole.IT_ADMIN,
     )
@@ -352,12 +352,12 @@ def test_company_wide_ticket_queries_for_hr_and_it_admin(tmp_path, monkeypatch) 
         assert "TCK-1001" in out  # E102
         assert "TCK-1003" in out  # E104
         assert "TCK-1006" in out  # E107
-        assert "TCK-2001" not in out  # nova_foods must not leak
+        assert "TCK-2001" not in out  # beta_labs must not leak
 
     # 3. Regression check: HR asking "What are my open tickets?" gets ONLY own tickets
     my_hr_tickets = offline_agent.ask(
         "What are my open tickets?",
-        company_id="acme_robotics",
+        company_id="alpha_corp",
         employee_id="E101",
         role=UserRole.HR,
     )
@@ -388,7 +388,7 @@ def test_access_guard_denies_when_directory_fails(monkeypatch) -> None:
         "src.helpdesk.guardrails.access.list_employees_db",
         lambda **kw: (_ for _ in ()).throw(RuntimeError("DB unavailable")),
     )
-    sess = SessionContext(company_id="acme_robotics", employee_id="E102", role=UserRole.EMPLOYEE)
+    sess = SessionContext(company_id="alpha_corp", employee_id="E102", role=UserRole.EMPLOYEE)
     ok, msg, status = AccessControlGuard.check_access("What is my leave balance?", sess)
     assert ok is False
     assert status == VerdictStatus.BLOCKED_ACCESS
@@ -396,7 +396,7 @@ def test_access_guard_denies_when_directory_fails(monkeypatch) -> None:
 
 
 def test_cross_company_first_name_isolation(tmp_path, monkeypatch) -> None:
-    """HR in acme_robotics vs nova_foods looking up 'Evan' get only their own company's E105."""
+    """HR in alpha_corp vs beta_labs looking up 'Evan' get only their own company's E105."""
     from src.helpdesk.agent.graph import HelpdeskAgent
     from src.helpdesk.config import settings
     from tests.fixtures_multitenant import patch_multitenant_db
@@ -405,20 +405,20 @@ def test_cross_company_first_name_isolation(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(settings, "llm_provider", "none")
     agent = HelpdeskAgent(llm=None)
 
-    acme_evan = agent.ask(
+    alpha_evan = agent.ask(
         "What is Evan's leave balance?",
-        company_id="acme_robotics",
+        company_id="alpha_corp",
         employee_id="E101",
         role=UserRole.HR,
     )
-    assert "15 days remaining" in acme_evan
-    assert "22 days remaining" not in acme_evan
+    assert "15 days remaining" in alpha_evan
+    assert "22 days remaining" not in alpha_evan
 
-    nova_evan = agent.ask(
+    beta_evan = agent.ask(
         "What is Evan's leave balance?",
-        company_id="nova_foods",
+        company_id="beta_labs",
         employee_id="E101",
         role=UserRole.HR,
     )
-    assert "22 days remaining" in nova_evan
-    assert "15 days remaining" not in nova_evan
+    assert "22 days remaining" in beta_evan
+    assert "15 days remaining" not in beta_evan

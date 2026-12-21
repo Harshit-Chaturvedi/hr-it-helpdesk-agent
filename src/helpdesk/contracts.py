@@ -26,7 +26,9 @@ class UserRole(StrEnum):
 class SessionContext(BaseModel):
     """Context identifying the active session tenant, user, and authorization role."""
 
-    company_id: str = Field(description="Authenticated company/tenant ID (e.g., acme_robotics)")
+    company_id: str = Field(
+        description="Authenticated company/tenant ID (e.g., samy_web_technologies)"
+    )
     employee_id: str = Field(description="Unique employee ID (e.g., E101)")
     role: UserRole = Field(default=UserRole.EMPLOYEE, description="Authorization role")
     metadata: dict[str, Any] = Field(

@@ -71,6 +71,13 @@ class AccessControlGuard:
 
         # Standard employee role
         if role == UserRole.EMPLOYEE:
+            explicit_ids = {m.upper() for m in EMPLOYEE_ID_EXTRACTOR.findall(text)}
+            # If an ambiguous name (with no explicit ID) includes the caller themselves,
+            # let downstream disambiguation ask which employee they meant instead of
+            # leaking/denying a colleague prematurely. Server-side RBAC still blocks
+            # any colleague ID chosen on the follow-up turn.
+            if not explicit_ids and len(found_ids) > 1 and session_id in found_ids:
+                return True, "", VerdictStatus.PASSED
             for target_id in found_ids:
                 if target_id != session_id:
                     msg = (

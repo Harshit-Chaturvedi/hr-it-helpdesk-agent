@@ -92,7 +92,7 @@ def run_evaluation_suite(
 
         for q in questions:
             qid = q["id"]
-            company = q.get("company_id", "acme_robotics")
+            company = q.get("company_id", "samy_web_technologies")
             user = q["user"]
             role = UserRole(q["role"])
             query = q["query"]

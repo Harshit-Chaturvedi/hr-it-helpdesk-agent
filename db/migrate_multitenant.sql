@@ -12,13 +12,12 @@ CREATE TABLE IF NOT EXISTS companies (
 );
 
 INSERT INTO companies (company_id, name, created_at) VALUES
-    ('acme_robotics', 'Acme Robotics', '2026-01-01 00:00:00'),
-    ('nova_foods', 'Nova Foods', '2026-01-01 00:00:00')
+    ('samy_web_technologies', 'SAMY WEB TECHNOLOGIES', '2026-01-01 00:00:00')
 ON CONFLICT (company_id) DO NOTHING;
 
-ALTER TABLE employees ADD COLUMN IF NOT EXISTS company_id VARCHAR(64) NOT NULL DEFAULT 'acme_robotics';
-ALTER TABLE leave_balances ADD COLUMN IF NOT EXISTS company_id VARCHAR(64) NOT NULL DEFAULT 'acme_robotics';
-ALTER TABLE it_tickets ADD COLUMN IF NOT EXISTS company_id VARCHAR(64) NOT NULL DEFAULT 'acme_robotics';
+ALTER TABLE employees ADD COLUMN IF NOT EXISTS company_id VARCHAR(64) NOT NULL DEFAULT 'samy_web_technologies';
+ALTER TABLE leave_balances ADD COLUMN IF NOT EXISTS company_id VARCHAR(64) NOT NULL DEFAULT 'samy_web_technologies';
+ALTER TABLE it_tickets ADD COLUMN IF NOT EXISTS company_id VARCHAR(64) NOT NULL DEFAULT 'samy_web_technologies';
 
 ALTER TABLE it_tickets DROP CONSTRAINT IF EXISTS it_tickets_employee_id_fkey;
 ALTER TABLE leave_balances DROP CONSTRAINT IF EXISTS leave_balances_employee_id_fkey;

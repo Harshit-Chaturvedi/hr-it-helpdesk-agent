@@ -25,7 +25,7 @@ def validate_employee_id(employee_id: str) -> str:
 
 
 def validate_company_id(company_id: str) -> str:
-    """Validate and sanitize company/tenant ID format (e.g., acme_robotics)."""
+    """Validate and sanitize company/tenant ID format (e.g., samy_web_technologies)."""
     if not company_id or not isinstance(company_id, str):
         raise ValueError("company_id is required and cannot be empty.")
     clean_cid = company_id.strip().lower()

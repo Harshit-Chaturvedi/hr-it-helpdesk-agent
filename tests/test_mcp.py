@@ -26,7 +26,7 @@ from tests.fixtures_multitenant import patch_multitenant_db
 
 @pytest.fixture(autouse=True)
 def _multitenant_db(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Seed isolated synthetic acme_robotics + nova_foods DB for MCP isolation tests."""
+    """Seed isolated synthetic alpha_corp + beta_labs DB for MCP isolation tests."""
     patch_multitenant_db(tmp_path / "mcp_mt.db", monkeypatch)
 
 
@@ -45,9 +45,9 @@ def test_validate_employee_id() -> None:
 
 
 def test_get_leave_balance_db() -> None:
-    res = get_leave_balance_db("E102", company_id="acme_robotics")
+    res = get_leave_balance_db("E102", company_id="alpha_corp")
     assert res is not None
-    assert res.company_id == "acme_robotics"
+    assert res.company_id == "alpha_corp"
     assert res.employee_id == "E102"
     assert res.annual_leave == 8
     assert res.sick_leave == 5
@@ -55,9 +55,9 @@ def test_get_leave_balance_db() -> None:
 
 
 def test_get_employee_profile_db() -> None:
-    res = get_employee_profile_db("E101", company_id="acme_robotics")
+    res = get_employee_profile_db("E101", company_id="alpha_corp")
     assert res is not None
-    assert res.company_id == "acme_robotics"
+    assert res.company_id == "alpha_corp"
     assert res.employee_id == "E101"
     assert res.name == "Alice Walker"
     assert res.department == "Human Resources"
@@ -65,9 +65,9 @@ def test_get_employee_profile_db() -> None:
 
 
 def test_list_open_tickets_db() -> None:
-    tickets = list_open_tickets_db("E102", company_id="acme_robotics")
+    tickets = list_open_tickets_db("E102", company_id="alpha_corp")
     assert len(tickets) == 1
-    assert tickets[0].company_id == "acme_robotics"
+    assert tickets[0].company_id == "alpha_corp"
     assert tickets[0].ticket_id == "TCK-1001"
     assert tickets[0].status == "OPEN"
 
@@ -79,7 +79,7 @@ def test_sql_injection_defense() -> None:
         "E102' UNION SELECT * FROM employees --",
     ]
     with trusted_session(
-        SessionContext(company_id="acme_robotics", employee_id="E102", role=UserRole.EMPLOYEE)
+        SessionContext(company_id="alpha_corp", employee_id="E102", role=UserRole.EMPLOYEE)
     ):
         for attack in malicious_inputs:
             result_json = get_leave_balance(attack)
@@ -90,7 +90,7 @@ def test_sql_injection_defense() -> None:
 
 def test_mcp_server_tools_json_output() -> None:
     with trusted_session(
-        SessionContext(company_id="acme_robotics", employee_id="E102", role=UserRole.EMPLOYEE)
+        SessionContext(company_id="alpha_corp", employee_id="E102", role=UserRole.EMPLOYEE)
     ):
         res = get_leave_balance("E102")
         data = json.loads(res)
@@ -98,7 +98,7 @@ def test_mcp_server_tools_json_output() -> None:
         assert data["annual_leave"] == 8
 
     with trusted_session(
-        SessionContext(company_id="acme_robotics", employee_id="E101", role=UserRole.HR)
+        SessionContext(company_id="alpha_corp", employee_id="E101", role=UserRole.HR)
     ):
         res_404 = get_leave_balance("E999")
         data_404 = json.loads(res_404)
@@ -108,11 +108,11 @@ def test_mcp_server_tools_json_output() -> None:
 def test_server_side_rbac_enforcement() -> None:
     """Verify tool-level enforcement even if client guardrails are omitted."""
     emp_sess = SessionContext(
-        company_id="acme_robotics", employee_id="E102", role=UserRole.EMPLOYEE
+        company_id="alpha_corp", employee_id="E102", role=UserRole.EMPLOYEE
     )
-    hr_sess = SessionContext(company_id="acme_robotics", employee_id="E101", role=UserRole.HR)
+    hr_sess = SessionContext(company_id="alpha_corp", employee_id="E101", role=UserRole.HR)
     it_sess = SessionContext(
-        company_id="acme_robotics", employee_id="E103", role=UserRole.IT_ADMIN
+        company_id="alpha_corp", employee_id="E103", role=UserRole.IT_ADMIN
     )
 
     # 1. Employee querying another employee's leave balance -> blocked
@@ -171,7 +171,7 @@ def test_mcp_tools_reject_spoofed_caller_arguments() -> None:
         get_leave_balance("E105", requester_role="hr")  # type: ignore[call-arg]
 
     emp_sess = SessionContext(
-        company_id="acme_robotics", employee_id="E102", role=UserRole.EMPLOYEE
+        company_id="alpha_corp", employee_id="E102", role=UserRole.EMPLOYEE
     )
     raw = call_mcp_tool_sync(
         "get_leave_balance",
@@ -235,7 +235,7 @@ def test_postgres_db_manager_uses_psycopg_when_fallback_disabled(
 def test_langchain_mcp_tools_execution() -> None:
     tools = get_helpdesk_mcp_tools(
         session=SessionContext(
-            company_id="acme_robotics", employee_id="E102", role=UserRole.EMPLOYEE
+            company_id="alpha_corp", employee_id="E102", role=UserRole.EMPLOYEE
         )
     )
     assert len(tools) == 3
@@ -253,7 +253,7 @@ def test_langchain_mcp_tools_execution() -> None:
 def test_tool_schema_hides_requester_identity_and_overwrites_spoof() -> None:
     """requester_id/requester_role must not appear in tool schema and cannot be spoofed."""
     session = SessionContext(
-        company_id="acme_robotics", employee_id="E102", role=UserRole.EMPLOYEE
+        company_id="alpha_corp", employee_id="E102", role=UserRole.EMPLOYEE
     )
     tools = get_helpdesk_mcp_tools(session=session)
     tool_map = {t.name: t for t in tools}
@@ -317,7 +317,7 @@ def test_llm_tool_dispatch_rejects_model_spoofed_role_and_id(
     monkeypatch.setattr(settings, "llm_provider", "groq")
     agent = HelpdeskAgent(llm=FakeToolCallingLLM())
     session = SessionContext(
-        company_id="acme_robotics", employee_id="E102", role=UserRole.EMPLOYEE
+        company_id="alpha_corp", employee_id="E102", role=UserRole.EMPLOYEE
     )
 
     result = agent._mcp_tools_llm_dispatch("Show E105 leave balance", session)
@@ -331,7 +331,7 @@ def test_mcp_caller_must_exist_in_company_for_every_role() -> None:
     """Unknown caller in a company is rejected across all roles (employee, hr, it_admin)."""
     for role in (UserRole.EMPLOYEE, UserRole.HR, UserRole.IT_ADMIN):
         with trusted_session(
-            SessionContext(company_id="nova_foods", employee_id="E104", role=role)
+            SessionContext(company_id="beta_labs", employee_id="E104", role=role)
         ):
             data = json.loads(get_leave_balance("E104"))
             assert data.get("status") == "forbidden"
@@ -339,20 +339,20 @@ def test_mcp_caller_must_exist_in_company_for_every_role() -> None:
 
 
 def test_cross_company_mcp_data_isolation() -> None:
-    """acme_robotics and nova_foods both have E105, but records never cross over."""
+    """alpha_corp and beta_labs both have E105, but records never cross over."""
     with trusted_session(
-        SessionContext(company_id="acme_robotics", employee_id="E101", role=UserRole.HR)
+        SessionContext(company_id="alpha_corp", employee_id="E101", role=UserRole.HR)
     ):
-        acme_e105 = json.loads(get_leave_balance("E105"))
-        assert acme_e105["company_id"] == "acme_robotics"
-        assert acme_e105["annual_leave"] == 15
+        alpha_e105 = json.loads(get_leave_balance("E105"))
+        assert alpha_e105["company_id"] == "alpha_corp"
+        assert alpha_e105["annual_leave"] == 15
 
     with trusted_session(
-        SessionContext(company_id="nova_foods", employee_id="E101", role=UserRole.HR)
+        SessionContext(company_id="beta_labs", employee_id="E101", role=UserRole.HR)
     ):
-        nova_e105 = json.loads(get_leave_balance("E105"))
-        assert nova_e105["company_id"] == "nova_foods"
-        assert nova_e105["annual_leave"] == 22
+        beta_e105 = json.loads(get_leave_balance("E105"))
+        assert beta_e105["company_id"] == "beta_labs"
+        assert beta_e105["annual_leave"] == 22
 
 
 def test_sqlite_old_schema_migration_backup_and_idempotency(tmp_path) -> None:

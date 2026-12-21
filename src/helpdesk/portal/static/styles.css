@@ -760,7 +760,9 @@ body {
 
 .chat-table-wrap {
   width: 100%;
+  max-width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
   margin: 10px 0;
   border: 1px solid var(--border-subtle);
   border-radius: 10px;
@@ -768,6 +770,7 @@ body {
 
 .chat-table {
   width: 100%;
+  min-width: 480px;
   border-collapse: collapse;
   font-size: 13px;
   line-height: 1.4;
@@ -779,6 +782,19 @@ body {
   text-align: left;
   border-bottom: 1px solid var(--border-subtle);
   vertical-align: top;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.chat-table th.chat-col-nowrap,
+.chat-table td.chat-col-nowrap {
+  white-space: nowrap;
+  min-width: 88px;
+}
+
+.chat-table th.chat-col-wide,
+.chat-table td.chat-col-wide {
+  min-width: 200px;
 }
 
 .chat-table th {

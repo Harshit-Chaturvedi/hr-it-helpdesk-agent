@@ -301,8 +301,21 @@
         const table = el("table", "chat-table");
         const thead = document.createElement("thead");
         const hrow = document.createElement("tr");
-        headers.forEach(function (hText) {
+        const colClasses = headers.map(function (hText) {
+          const hLower = String(hText || "").toLowerCase();
+          if (/\b(description|issue|details|notes|summary|reason|policy)\b/.test(hLower)) {
+            return "chat-col-wide";
+          }
+          if (/\b(id|ticket|priority|status|severity|sla|code|date|role|employee)\b/.test(hLower)) {
+            return "chat-col-nowrap";
+          }
+          return "";
+        });
+        headers.forEach(function (hText, colIdx) {
           const th = document.createElement("th");
+          if (colClasses[colIdx]) {
+            th.className = colClasses[colIdx];
+          }
           renderInlineFormatted(th, hText);
           hrow.appendChild(th);
         });
@@ -315,6 +328,9 @@
           const tr = document.createElement("tr");
           headers.forEach(function (_h, colIdx) {
             const td = document.createElement("td");
+            if (colClasses[colIdx]) {
+              td.className = colClasses[colIdx];
+            }
             renderInlineFormatted(td, cells[colIdx] !== undefined ? cells[colIdx] : "");
             tr.appendChild(td);
           });

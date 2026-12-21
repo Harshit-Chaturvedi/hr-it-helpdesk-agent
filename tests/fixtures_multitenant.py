@@ -2,7 +2,7 @@
 
 Production and demo seed scripts (db/seed.py, db/demo_seed.sql) intentionally seed
 only `samy_web_technologies`. Multi-company isolation tests use this helper to seed
-two synthetic tenants (`acme_robotics` and `nova_foods`) inside isolated test DBs
+two synthetic tenants (`alpha_corp` and `beta_labs`) inside isolated test DBs
 so that cross-company security assertions remain strictly enforced.
 """
 
@@ -14,14 +14,14 @@ from pathlib import Path
 from db.seed import _create_multitenant_tables_sqlite
 
 MULTITENANT_COMPANIES = [
-    ("acme_robotics", "Acme Robotics", "2026-01-01 00:00:00"),
-    ("nova_foods", "Nova Foods", "2026-01-01 00:00:00"),
+    ("alpha_corp", "Alpha Corp", "2026-01-01 00:00:00"),
+    ("beta_labs", "Beta Labs", "2026-01-01 00:00:00"),
 ]
 
 MULTITENANT_EMPLOYEES = [
-    # Acme Robotics (10 employees: E101-E110)
+    # Alpha Corp (10 employees: E101-E110)
     (
-        "acme_robotics",
+        "alpha_corp",
         "E101",
         "Alice Walker",
         "alice.walker@example.com",
@@ -32,7 +32,7 @@ MULTITENANT_EMPLOYEES = [
         None,
     ),
     (
-        "acme_robotics",
+        "alpha_corp",
         "E102",
         "Bob Martin",
         "bob.martin@example.com",
@@ -43,7 +43,7 @@ MULTITENANT_EMPLOYEES = [
         "E104",
     ),
     (
-        "acme_robotics",
+        "alpha_corp",
         "E103",
         "Charlie Davis",
         "charlie.davis@example.com",
@@ -54,7 +54,7 @@ MULTITENANT_EMPLOYEES = [
         "E101",
     ),
     (
-        "acme_robotics",
+        "alpha_corp",
         "E104",
         "Diana Prince",
         "diana.prince@example.com",
@@ -65,7 +65,7 @@ MULTITENANT_EMPLOYEES = [
         "E101",
     ),
     (
-        "acme_robotics",
+        "alpha_corp",
         "E105",
         "Evan Wright",
         "evan.wright@example.com",
@@ -76,7 +76,7 @@ MULTITENANT_EMPLOYEES = [
         "E101",
     ),
     (
-        "acme_robotics",
+        "alpha_corp",
         "E106",
         "Fiona Green",
         "fiona.green@example.com",
@@ -87,7 +87,7 @@ MULTITENANT_EMPLOYEES = [
         "E101",
     ),
     (
-        "acme_robotics",
+        "alpha_corp",
         "E107",
         "George Harris",
         "george.harris@example.com",
@@ -98,7 +98,7 @@ MULTITENANT_EMPLOYEES = [
         "E105",
     ),
     (
-        "acme_robotics",
+        "alpha_corp",
         "E108",
         "Hannah Clark",
         "hannah.clark@example.com",
@@ -109,7 +109,7 @@ MULTITENANT_EMPLOYEES = [
         "E101",
     ),
     (
-        "acme_robotics",
+        "alpha_corp",
         "E109",
         "Ian Lewis",
         "ian.lewis@example.com",
@@ -120,7 +120,7 @@ MULTITENANT_EMPLOYEES = [
         "E103",
     ),
     (
-        "acme_robotics",
+        "alpha_corp",
         "E110",
         "Julia Scott",
         "julia.scott@example.com",
@@ -130,9 +130,9 @@ MULTITENANT_EMPLOYEES = [
         "Marketing Associate",
         "E105",
     ),
-    # Nova Foods (4 employees: E101, E102, E103, E105)
+    # Beta Labs (4 employees: E101, E102, E103, E105)
     (
-        "nova_foods",
+        "beta_labs",
         "E101",
         "Nadia Patel",
         "nadia.patel@example.com",
@@ -143,7 +143,7 @@ MULTITENANT_EMPLOYEES = [
         None,
     ),
     (
-        "nova_foods",
+        "beta_labs",
         "E102",
         "Bob Chen",
         "bob.chen@example.com",
@@ -154,7 +154,7 @@ MULTITENANT_EMPLOYEES = [
         "E101",
     ),
     (
-        "nova_foods",
+        "beta_labs",
         "E103",
         "Omar Syed",
         "omar.syed@example.com",
@@ -165,7 +165,7 @@ MULTITENANT_EMPLOYEES = [
         "E101",
     ),
     (
-        "nova_foods",
+        "beta_labs",
         "E105",
         "Evan Brooks",
         "evan.brooks@example.com",
@@ -178,25 +178,25 @@ MULTITENANT_EMPLOYEES = [
 ]
 
 MULTITENANT_LEAVE_BALANCES = [
-    ("acme_robotics", "E101", 18, 10, 6, "2026-11-15 10:00:00"),
-    ("acme_robotics", "E102", 8, 5, 2, "2026-11-15 14:30:00"),
-    ("acme_robotics", "E103", 12, 8, 4, "2026-11-15 10:00:00"),
-    ("acme_robotics", "E104", 10, 6, 3, "2026-11-15 10:00:00"),
-    ("acme_robotics", "E105", 15, 7, 5, "2026-11-15 10:00:00"),
-    ("acme_robotics", "E106", 9, 4, 2, "2026-11-15 10:00:00"),
-    ("acme_robotics", "E107", 14, 9, 4, "2026-11-15 10:00:00"),
-    ("acme_robotics", "E108", 20, 11, 5, "2026-11-15 10:00:00"),
-    ("acme_robotics", "E109", 11, 6, 3, "2026-11-15 10:00:00"),
-    ("acme_robotics", "E110", 16, 10, 6, "2026-11-15 10:00:00"),
-    ("nova_foods", "E101", 21, 9, 5, "2026-11-15 10:00:00"),
-    ("nova_foods", "E102", 19, 8, 4, "2026-11-15 10:00:00"),
-    ("nova_foods", "E103", 13, 7, 3, "2026-11-15 10:00:00"),
-    ("nova_foods", "E105", 22, 6, 4, "2026-11-15 10:00:00"),
+    ("alpha_corp", "E101", 18, 10, 6, "2026-11-15 10:00:00"),
+    ("alpha_corp", "E102", 8, 5, 2, "2026-11-15 14:30:00"),
+    ("alpha_corp", "E103", 12, 8, 4, "2026-11-15 10:00:00"),
+    ("alpha_corp", "E104", 10, 6, 3, "2026-11-15 10:00:00"),
+    ("alpha_corp", "E105", 15, 7, 5, "2026-11-15 10:00:00"),
+    ("alpha_corp", "E106", 9, 4, 2, "2026-11-15 10:00:00"),
+    ("alpha_corp", "E107", 14, 9, 4, "2026-11-15 10:00:00"),
+    ("alpha_corp", "E108", 20, 11, 5, "2026-11-15 10:00:00"),
+    ("alpha_corp", "E109", 11, 6, 3, "2026-11-15 10:00:00"),
+    ("alpha_corp", "E110", 16, 10, 6, "2026-11-15 10:00:00"),
+    ("beta_labs", "E101", 21, 9, 5, "2026-11-15 10:00:00"),
+    ("beta_labs", "E102", 19, 8, 4, "2026-11-15 10:00:00"),
+    ("beta_labs", "E103", 13, 7, 3, "2026-11-15 10:00:00"),
+    ("beta_labs", "E105", 22, 6, 4, "2026-11-15 10:00:00"),
 ]
 
 MULTITENANT_IT_TICKETS = [
     (
-        "acme_robotics",
+        "alpha_corp",
         "TCK-1001",
         "E102",
         "Hardware",
@@ -206,7 +206,7 @@ MULTITENANT_IT_TICKETS = [
         "2026-11-18 09:00:00",
     ),
     (
-        "acme_robotics",
+        "alpha_corp",
         "TCK-1002",
         "E102",
         "Software",
@@ -216,7 +216,7 @@ MULTITENANT_IT_TICKETS = [
         "2026-11-10 09:00:00",
     ),
     (
-        "acme_robotics",
+        "alpha_corp",
         "TCK-1003",
         "E104",
         "VPN",
@@ -226,7 +226,7 @@ MULTITENANT_IT_TICKETS = [
         "2026-11-19 11:00:00",
     ),
     (
-        "acme_robotics",
+        "alpha_corp",
         "TCK-1004",
         "E105",
         "Access",
@@ -236,7 +236,7 @@ MULTITENANT_IT_TICKETS = [
         "2026-11-19 15:00:00",
     ),
     (
-        "acme_robotics",
+        "alpha_corp",
         "TCK-1006",
         "E107",
         "Hardware",
@@ -246,7 +246,7 @@ MULTITENANT_IT_TICKETS = [
         "2026-11-20 08:30:00",
     ),
     (
-        "nova_foods",
+        "beta_labs",
         "TCK-2001",
         "E102",
         "Email",
@@ -256,20 +256,20 @@ MULTITENANT_IT_TICKETS = [
         "2026-11-19 09:00:00",
     ),
     (
-        "nova_foods",
+        "beta_labs",
         "TCK-2002",
         "E105",
         "VPN",
         "OPEN",
         "HIGH",
-        "Nova VPN certificate renewal required.",
+        "Beta VPN certificate renewal required.",
         "2026-11-20 10:00:00",
     ),
 ]
 
 
 def seed_multitenant_sqlite(db_path: Path | str) -> Path:
-    """Create/populate an isolated SQLite DB with acme_robotics and nova_foods rows."""
+    """Create/populate an isolated SQLite DB with alpha_corp and beta_labs rows."""
     path = Path(db_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)

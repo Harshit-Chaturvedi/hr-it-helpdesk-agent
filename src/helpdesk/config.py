@@ -75,10 +75,15 @@ class Settings(BaseSettings):
         alias="CHROMA_PERSIST_DIR",
         description="Persistence directory for Chroma vector store",
     )
+    # Floor set to 0.30 based on 22-vs-20 SAMY similarity study:
+    # - General knowledge queries scored 0.048-0.099 (cleanly dropped here).
+    # - Valid policy queries started at 0.374, while near-miss unanswerable queries
+    #   (interns, contractors, other companies) overlapped across 0.37-0.59.
+    # - The strict LLM groundedness check in qa.py handles that overlap band.
     similarity_threshold: float = Field(
-        default=0.51,
+        default=0.30,
         alias="SIMILARITY_THRESHOLD",
-        description="Minimum cosine similarity / score threshold before returning 'I don't know'",
+        description="Minimum similarity floor before running groundedness check and answering",
     )
 
     # Logging

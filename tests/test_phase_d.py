@@ -1,4 +1,4 @@
-"""Tests for Phase D: widget.js, strict per-company CORS, demo portal, and Nova policies."""
+"""Tests for Phase D: widget.js, strict per-company CORS, demo portal, and Beta policies."""
 
 from __future__ import annotations
 
@@ -21,9 +21,9 @@ from src.helpdesk.rag.ingest import ingest_company_policies, ingest_policies
 from src.helpdesk.rag.ingest import main as ingest_main
 from src.helpdesk.rag.retriever import ChromaRetriever
 
-ACME_SECRET = "acme-test-secret-at-least-32-bytes-long!"
-NOVA_SECRET = "nova-test-secret-at-least-32-bytes-long!"
-SECRETS = {"acme_robotics": ACME_SECRET, "nova_foods": NOVA_SECRET}
+ALPHA_SECRET = "alpha-test-secret-at-least-32-bytes-long!"
+BETA_SECRET = "beta-test-secret-at-least-32-bytes-long!"
+SECRETS = {"alpha_corp": ALPHA_SECRET, "beta_labs": BETA_SECRET}
 
 
 class _DummyAgent:
@@ -44,7 +44,7 @@ def test_widget_js_is_safe_and_has_no_localstorage(tmp_path: Path) -> None:
     app = create_app(
         agent=_DummyAgent(),  # type: ignore[arg-type]
         company_secrets=SECRETS,
-        company_allowed_origins={"acme_robotics": ["http://localhost:8001"]},
+        company_allowed_origins={"alpha_corp": ["http://localhost:8001"]},
         audit_log_path=tmp_path / "audit.jsonl",
     )
     client = TestClient(app)
@@ -77,7 +77,7 @@ def test_cors_rejects_wildcard_and_enforces_per_company_origins(tmp_path: Path) 
         create_app(
             agent=_DummyAgent(),  # type: ignore[arg-type]
             company_secrets=SECRETS,
-            company_allowed_origins={"acme_robotics": ["*"]},
+            company_allowed_origins={"alpha_corp": ["*"]},
             audit_log_path=tmp_path / "audit.jsonl",
         )
 
@@ -85,8 +85,8 @@ def test_cors_rejects_wildcard_and_enforces_per_company_origins(tmp_path: Path) 
         agent=_DummyAgent(),  # type: ignore[arg-type]
         company_secrets=SECRETS,
         company_allowed_origins={
-            "acme_robotics": ["https://acme.example.com"],
-            "nova_foods": ["https://nova.example.com"],
+            "alpha_corp": ["https://alpha.example.com"],
+            "beta_labs": ["https://beta.example.com"],
         },
         audit_log_path=tmp_path / "audit.jsonl",
     )
@@ -102,31 +102,31 @@ def test_cors_rejects_wildcard_and_enforces_per_company_origins(tmp_path: Path) 
     )
     assert "access-control-allow-origin" not in pre_evil.headers
 
-    # Allowed origin for Nova cannot call /chat with an Acme token
-    acme_token = mint_jwt_token(
-        company_id="acme_robotics",
+    # Allowed origin for Beta cannot call /chat with an Alpha token
+    alpha_token = mint_jwt_token(
+        company_id="alpha_corp",
         employee_id="E102",
         role="employee",
-        secret=ACME_SECRET,
+        secret=ALPHA_SECRET,
         issuer=settings.jwt_issuer,
         audience=settings.jwt_audience,
     )
     cross_origin = client.post(
         "/chat",
         headers={
-            "Authorization": f"Bearer {acme_token}",
-            "Origin": "https://nova.example.com",
+            "Authorization": f"Bearer {alpha_token}",
+            "Origin": "https://beta.example.com",
         },
         json={"query": "hello"},
     )
     assert cross_origin.status_code == 403
 
-    # Acme's own origin succeeds
+    # Alpha's own origin succeeds
     same_origin = client.post(
         "/chat",
         headers={
-            "Authorization": f"Bearer {acme_token}",
-            "Origin": "https://acme.example.com",
+            "Authorization": f"Bearer {alpha_token}",
+            "Origin": "https://alpha.example.com",
         },
         json={"query": "hello"},
     )
@@ -193,60 +193,60 @@ def test_demo_seeding_disabled_in_production(
         mgr.execute_read_query("SELECT 1", ())
 
 
-def test_nova_policies_differ_from_acme(tmp_path: Path) -> None:
-    acme_dir = tmp_path / "policies" / "acme_robotics"
-    nova_dir = tmp_path / "policies" / "nova_foods"
-    acme_dir.mkdir(parents=True)
-    nova_dir.mkdir(parents=True)
-    (acme_dir / "wfh_policy.md").write_text(
+def test_tenant_policies_are_isolated(tmp_path: Path) -> None:
+    alpha_dir = tmp_path / "policies" / "alpha_corp"
+    beta_dir = tmp_path / "policies" / "beta_labs"
+    alpha_dir.mkdir(parents=True)
+    beta_dir.mkdir(parents=True)
+    (alpha_dir / "wfh_policy.md").write_text(
         "# WFH Policy\n\n## Stipend\nHome office setup stipend is INR 35,000.\n",
         encoding="utf-8",
     )
-    (acme_dir / "password_policy.md").write_text(
+    (alpha_dir / "password_policy.md").write_text(
         "# Password Policy\n\n## Lockout\nAccount lockout after five (5) failed login attempts.\n",
         encoding="utf-8",
     )
-    (nova_dir / "wfh_policy.md").write_text(
+    (beta_dir / "wfh_policy.md").write_text(
         "# WFH Policy\n\n## Stipend\nHome office setup stipend is INR 20,000.\n",
         encoding="utf-8",
     )
-    (nova_dir / "password_policy.md").write_text(
+    (beta_dir / "password_policy.md").write_text(
         "# Password Policy\n\n## Lockout\nAccount lockout after three (3) failed login attempts.\n",
         encoding="utf-8",
     )
 
     chroma_dir = tmp_path / "chroma"
-    ingest_company_policies("acme_robotics", acme_dir, chroma_dir)
-    ingest_company_policies("nova_foods", nova_dir, chroma_dir)
+    ingest_company_policies("alpha_corp", alpha_dir, chroma_dir)
+    ingest_company_policies("beta_labs", beta_dir, chroma_dir)
 
-    acme_ret = ChromaRetriever(persist_dir=chroma_dir, company_id="acme_robotics")
-    nova_ret = ChromaRetriever(persist_dir=chroma_dir, company_id="nova_foods")
+    alpha_ret = ChromaRetriever(persist_dir=chroma_dir, company_id="alpha_corp")
+    beta_ret = ChromaRetriever(persist_dir=chroma_dir, company_id="beta_labs")
 
-    acme_wfh = acme_ret.search("home office setup stipend", top_k=2)
-    nova_wfh = nova_ret.search("home office setup stipend", top_k=2)
-    assert any("35,000" in c.text for c in acme_wfh)
-    assert any("20,000" in c.text for c in nova_wfh)
+    alpha_wfh = alpha_ret.search("home office setup stipend", top_k=2)
+    beta_wfh = beta_ret.search("home office setup stipend", top_k=2)
+    assert any("35,000" in c.text for c in alpha_wfh)
+    assert any("20,000" in c.text for c in beta_wfh)
 
-    acme_pw = acme_ret.search("account lockout failed login attempts", top_k=2)
-    nova_pw = nova_ret.search("account lockout failed login attempts", top_k=2)
-    assert any("five (5)" in c.text for c in acme_pw)
-    assert any("three (3)" in c.text for c in nova_pw)
+    alpha_pw = alpha_ret.search("account lockout failed login attempts", top_k=2)
+    beta_pw = beta_ret.search("account lockout failed login attempts", top_k=2)
+    assert any("five (5)" in c.text for c in alpha_pw)
+    assert any("three (3)" in c.text for c in beta_pw)
 
 
 def test_cors_exposes_retry_after_on_429(tmp_path: Path) -> None:
     app = create_app(
         agent=_DummyAgent(),  # type: ignore[arg-type]
         company_secrets=SECRETS,
-        company_allowed_origins={"acme_robotics": ["http://localhost:8001"]},
+        company_allowed_origins={"alpha_corp": ["http://localhost:8001"]},
         audit_log_path=tmp_path / "audit.jsonl",
         rate_limit_per_user=1,
     )
     client = TestClient(app)
     token = mint_jwt_token(
-        company_id="acme_robotics",
+        company_id="alpha_corp",
         employee_id="E102",
         role="employee",
-        secret=ACME_SECRET,
+        secret=ALPHA_SECRET,
         issuer=settings.jwt_issuer,
         audience=settings.jwt_audience,
     )
@@ -307,7 +307,7 @@ def test_possessive_names_denied_for_employee(
     patch_multitenant_db(tmp_path / "possessive.db", monkeypatch)
 
     emp_session = SessionContext(
-        company_id="acme_robotics",
+        company_id="alpha_corp",
         employee_id="E102",
         role=UserRole.EMPLOYEE,
     )
@@ -338,7 +338,7 @@ def test_router_failure_does_not_fall_through_to_policy(
     agent = HelpdeskAgent(llm=_FailingLLM())
     reply = agent.ask(
         "Write a haiku about rainy mornings",
-        company_id="acme_robotics",
+        company_id="alpha_corp",
         employee_id="E102",
         role="employee",
     )
@@ -347,7 +347,7 @@ def test_router_failure_does_not_fall_through_to_policy(
 
 
 def test_ingest_indexes_txt_policies(tmp_path: Path) -> None:
-    policies_dir = tmp_path / "policies" / "acme_robotics"
+    policies_dir = tmp_path / "policies" / "alpha_corp"
     policies_dir.mkdir(parents=True)
     (policies_dir / "parking_rules.txt").write_text(
         "# Parking Policy\n\n## Visitor Parking\nRegister visitor cars at Gate B.\n",
@@ -358,7 +358,7 @@ def test_ingest_indexes_txt_policies(tmp_path: Path) -> None:
     assert count >= 1
 
     ret = ChromaRetriever(
-        persist_dir=chroma_dir, company_id="acme_robotics", create_if_missing=False
+        persist_dir=chroma_dir, company_id="alpha_corp", create_if_missing=False
     )
     hits = ret.search("visitor parking Gate B", top_k=2)
     assert any("Gate B" in h.text for h in hits)

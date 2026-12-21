@@ -27,7 +27,7 @@ def main() -> None:
     parser.add_argument(
         "--company",
         required=True,
-        help="Company ID (e.g., acme_robotics or nova_foods)",
+        help="Company ID (e.g., samy_web_technologies)",
     )
     parser.add_argument("--user", required=True, help="Employee ID (e.g., E102)")
     parser.add_argument(
