@@ -16,12 +16,23 @@ def _extract_target_ids_from_text(text: str, *, company_id: str) -> set[str]:
     lowered = text.lower()
 
     employees = list_employees_db(company_id=company_id)
+
+    # Full-name matches take precedence over first-name matches so that
+    # "Priya Nair" resolves strictly to E114 and never drags in E102 ("Priya Verma").
+    full_name_ids: set[str] = set()
     for emp in employees:
         eid = emp.employee_id.upper()
         full_name = emp.name.lower()
-        if re.search(rf"\b{re.escape(full_name)}(?:'s|’s|s)?\b", lowered):
-            found_ids.add(eid)
-            continue
+        if full_name and re.search(rf"\b{re.escape(full_name)}(?:'s|’s|s)?\b", lowered):
+            full_name_ids.add(eid)
+
+    if full_name_ids:
+        found_ids.update(full_name_ids)
+        return found_ids
+
+    for emp in employees:
+        eid = emp.employee_id.upper()
+        full_name = emp.name.lower()
         first_name = full_name.split()[0] if full_name else ""
         if len(first_name) >= 3 and re.search(
             rf"\b{re.escape(first_name)}(?:'s|’s|s)?\b", lowered

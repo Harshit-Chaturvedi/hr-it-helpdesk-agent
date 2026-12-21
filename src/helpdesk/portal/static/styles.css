@@ -717,6 +717,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
   max-width: 82%;
 }
 
@@ -736,6 +737,8 @@ body {
   border-radius: 16px;
   font-size: 14px;
   line-height: 1.5;
+  min-width: 0;
+  max-width: 100%;
   word-break: break-word;
   box-shadow: var(--shadow-sm);
 }

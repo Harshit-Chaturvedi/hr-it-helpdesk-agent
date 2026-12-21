@@ -203,6 +203,15 @@ class HelpdeskAgent:
         if len(full_matches) == 1:
             return full_matches[0].employee_id.upper(), None
         if len(full_matches) > 1:
+            if session.role == UserRole.EMPLOYEE:
+                options = ", ".join(
+                    f"{e.name} ({e.department})" for e in full_matches
+                )
+                return (
+                    None,
+                    f"Multiple employees match your query: {options}. "
+                    f"Please specify the full name or your own employee ID.",
+                )
             options = ", ".join(f"{e.name} ({e.employee_id})" for e in full_matches)
             return (
                 None,
@@ -220,6 +229,15 @@ class HelpdeskAgent:
             return first_matches[0][1].employee_id.upper(), None
         if len(first_matches) > 1:
             matched_name = first_matches[0][0].title()
+            if session.role == UserRole.EMPLOYEE:
+                options = ", ".join(
+                    f"{e.name} ({e.department})" for _, e in first_matches
+                )
+                return (
+                    None,
+                    f"Multiple employees match '{matched_name}': {options}. "
+                    f"Please specify the full name or your own employee ID.",
+                )
             options = ", ".join(f"{e.name} ({e.employee_id})" for _, e in first_matches)
             return (
                 None,

@@ -98,10 +98,10 @@
     .hd-close { background: rgba(255,255,255,0.12); border: none; color: #ffffff; width: 28px; height: 28px; border-radius: 999px; font-size: 17px; cursor: pointer; line-height: 1; display: flex; align-items: center; justify-content: center; }
     .hd-close:hover { background: rgba(255,255,255,0.22); }
     .hd-messages { flex: 1; padding: 14px; overflow-y: auto; background: #f1f5f9; display: flex; flex-direction: column; gap: 10px; }
-    .hd-msg-wrap { display: flex; flex-direction: column; gap: 4px; max-width: 88%; }
+    .hd-msg-wrap { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 88%; }
     .hd-wrap-user { align-self: flex-end; align-items: flex-end; }
     .hd-wrap-bot, .hd-wrap-err { align-self: flex-start; align-items: flex-start; }
-    .hd-msg { padding: 9px 12px; border-radius: 14px; font-size: 13px; line-height: 1.45; word-break: break-word; box-shadow: 0 1px 2px rgba(15,23,42,0.06); }
+    .hd-msg { padding: 9px 12px; border-radius: 14px; font-size: 13px; line-height: 1.45; min-width: 0; max-width: 100%; box-sizing: border-box; word-break: break-word; box-shadow: 0 1px 2px rgba(15,23,42,0.06); }
     .hd-msg-user { background: ${accentColor}; color: #f8fafc; border-bottom-right-radius: 4px; }
     .hd-msg-bot { background: #ffffff; color: #0f172a; border: 1px solid #e2e8f0; border-bottom-left-radius: 4px; }
     .hd-msg-bot code { background: #f1f5f9; border: 1px solid #e2e8f0; padding: 1px 4px; border-radius: 4px; font-size: 0.9em; }

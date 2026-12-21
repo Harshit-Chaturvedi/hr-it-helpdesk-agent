@@ -422,3 +422,131 @@ def test_cross_company_first_name_isolation(tmp_path, monkeypatch) -> None:
     )
     assert "22 days remaining" in beta_evan
     assert "15 days remaining" not in beta_evan
+
+
+def test_priya_disambiguation_and_spoofing_security(tmp_path, monkeypatch) -> None:
+    """Verify ambiguous self-name disambiguation never leaks colleague data or bypasses RBAC."""
+    import sqlite3
+    from pathlib import Path
+
+    from src.helpdesk.agent.graph import HelpdeskAgent
+    from src.helpdesk.config import settings
+
+    db_file = tmp_path / "samy_priya.db"
+    conn = sqlite3.connect(db_file)
+    conn.executescript(
+        """
+        CREATE TABLE companies (
+            company_id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE employees (
+            company_id TEXT NOT NULL,
+            employee_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            email TEXT NOT NULL,
+            department TEXT NOT NULL,
+            role TEXT NOT NULL,
+            join_date TEXT NOT NULL,
+            title TEXT,
+            manager_id TEXT,
+            PRIMARY KEY (company_id, employee_id)
+        );
+        CREATE TABLE leave_balances (
+            company_id TEXT NOT NULL,
+            employee_id TEXT NOT NULL,
+            annual_leave INTEGER NOT NULL,
+            sick_leave INTEGER NOT NULL,
+            casual_leave INTEGER NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (company_id, employee_id)
+        );
+        CREATE TABLE it_tickets (
+            company_id TEXT NOT NULL,
+            ticket_id TEXT NOT NULL,
+            employee_id TEXT NOT NULL,
+            issue_type TEXT NOT NULL,
+            status TEXT NOT NULL,
+            priority TEXT NOT NULL,
+            description TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            PRIMARY KEY (company_id, ticket_id)
+        );
+        """
+    )
+    conn.executescript(Path("db/demo_seed.sql").read_text(encoding="utf-8"))
+    conn.commit()
+    conn.close()
+
+    from src.helpdesk.mcp_server import db as db_module
+
+    monkeypatch.setattr(settings, "sqlite_db_path", db_file)
+    monkeypatch.setattr(settings, "use_sqlite_fallback", True)
+    monkeypatch.setattr(db_module._db_manager, "db_path", db_file)
+    monkeypatch.setattr(db_module._db_manager, "use_sqlite_fallback", True)
+    monkeypatch.setattr(db_module._db_manager, "_migrated", True)
+    monkeypatch.setattr(settings, "llm_provider", "none")
+    agent = HelpdeskAgent(llm=None)
+
+    co = "samy_web_technologies"
+
+    # 1. E102 (Priya Verma) asks ambiguous "What is Priya's leave balance?"
+    # Must disambiguate with name + department ONLY (no E114 ID, email, leave, or tickets!)
+    r1 = agent.ask(
+        "What is Priya's leave balance?",
+        company_id=co,
+        employee_id="E102",
+        role=UserRole.EMPLOYEE,
+    )
+    assert "Multiple employees match 'Priya'" in r1
+    assert "Priya Verma (Engineering)" in r1
+    assert "Priya Nair (Design)" in r1
+    assert "E114" not in r1
+    assert "priya.nair@example.com" not in r1
+    assert "TCK-1012" not in r1
+    assert "14 days" not in r1
+
+    # 2. E102 replies "E114" or "Priya Nair" -> Access Denied
+    for follow_up in ("E114", "Priya Nair", "What is E102 and E114 leave balance?"):
+        r2 = agent.ask(
+            follow_up,
+            company_id=co,
+            employee_id="E102",
+            role=UserRole.EMPLOYEE,
+        )
+        assert "Access Denied" in r2
+
+    # 3. E102 asks "What is Priya Nair's leave balance?" (full name) -> Access Denied
+    r3 = agent.ask(
+        "What is Priya Nair's leave balance?",
+        company_id=co,
+        employee_id="E102",
+        role=UserRole.EMPLOYEE,
+    )
+    assert "Access Denied" in r3
+
+    # 4. E105 (not a Priya) asks "Priya's leave" -> Access Denied
+    r4 = agent.ask(
+        "What is Priya's leave balance?",
+        company_id=co,
+        employee_id="E105",
+        role=UserRole.EMPLOYEE,
+    )
+    assert "Access Denied" in r4
+
+    # 5. IT admin (E103) asking for a colleague's leave -> Access Denied
+    for q in ("What is Priya's leave balance?", "What is E105's leave balance?"):
+        r5 = agent.ask(q, company_id=co, employee_id="E103", role=UserRole.IT_ADMIN)
+        assert "Access Denied" in r5
+
+    # 6. HR (E101) asking "Priya's leave" -> disambiguation among all Priyas WITH IDs
+    r6 = agent.ask(
+        "What is Priya's leave balance?",
+        company_id=co,
+        employee_id="E101",
+        role=UserRole.HR,
+    )
+    assert "Multiple employees match 'Priya'" in r6
+    assert "Priya Verma (E102)" in r6
+    assert "Priya Nair (E114)" in r6

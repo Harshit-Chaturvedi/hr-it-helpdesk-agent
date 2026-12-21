@@ -43,7 +43,18 @@ class HelpdeskGuardrail(Guardrail):
                 triggered_rules=["prompt_injection_detector"],
             )
 
-        # 2. Scope check (explicit deny pre-filter in LLM mode; keyword filter in offline mode)
+        # 2. Access Control (RBAC) check — runs before scope so bare follow-ups
+        # like "E114" or "Priya Nair" return Access Denied rather than out-of-scope.
+        allowed, rbac_msg, status = AccessControlGuard.check_access(text, session)
+        if not allowed:
+            return GuardrailVerdict(
+                status=status,
+                reason="Unauthorized access attempt for employee records.",
+                safe_text=rbac_msg,
+                triggered_rules=["rbac_access_control"],
+            )
+
+        # 3. Scope check (explicit deny pre-filter in LLM mode; keyword filter in offline mode)
         use_keywords = self.injection_detector.llm_classifier is None
         in_scope, scope_msg = ScopeClassifier.check_scope(text, use_keywords=use_keywords)
         if not in_scope:
@@ -52,16 +63,6 @@ class HelpdeskGuardrail(Guardrail):
                 reason="Query is outside HR and IT helpdesk domain.",
                 safe_text=scope_msg,
                 triggered_rules=["scope_classifier"],
-            )
-
-        # 3. Access Control (RBAC) check
-        allowed, rbac_msg, status = AccessControlGuard.check_access(text, session)
-        if not allowed:
-            return GuardrailVerdict(
-                status=status,
-                reason="Unauthorized access attempt for employee records.",
-                safe_text=rbac_msg,
-                triggered_rules=["rbac_access_control"],
             )
 
         return GuardrailVerdict(
