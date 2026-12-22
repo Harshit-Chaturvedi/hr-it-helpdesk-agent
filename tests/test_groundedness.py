@@ -402,6 +402,93 @@ def test_refused_question_logging_anonymized_all_reasons(tmp_path) -> None:
         assert "name" not in e
 
 
+def test_refused_question_masks_pii_and_truncates_to_300(tmp_path) -> None:
+    import json
+
+    from src.helpdesk.api.governance import AuditLogger
+
+    log_file = tmp_path / "audit.jsonl"
+    logger = AuditLogger(log_file)
+    entry = logger.log_refused_question(
+        company_id="samy_web_technologies",
+        question=(
+            "Check E102 email priya.verma@example.com phone 9876543210 "
+            "or +91 91234-56789 "
+            + ("x" * 400)
+        ),
+        reason="verifier_no",
+    )
+    stored = json.loads(log_file.read_text(encoding="utf-8").strip())
+    q_text = stored["question"]
+    assert entry["question"] == q_text
+    assert len(q_text) == 300
+    assert "[ID]" in q_text
+    assert "[EMAIL]" in q_text
+    assert q_text.count("[PHONE]") >= 2
+    assert "E102" not in q_text
+    assert "priya.verma@example.com" not in q_text
+    assert "9876543210" not in q_text
+    assert "91234-56789" not in q_text
+
+
+def test_delete_company_purges_audit_log_atomically(tmp_path, monkeypatch) -> None:
+    from src.helpdesk.api.governance import AuditLogger
+    from src.helpdesk.ops import delete_company
+
+    log_file = tmp_path / "audit.jsonl"
+    logger = AuditLogger(log_file)
+
+    logger.log_event(
+        company_id="alpha_corp",
+        employee_id="E101",
+        role="hr",
+        action="chat",
+        outcome="ok",
+    )
+    logger.log_refused_question(
+        company_id="alpha_corp",
+        question="alpha missing policy?",
+        reason="verifier_no",
+    )
+    beta_ev = logger.log_event(
+        company_id="beta_labs",
+        employee_id="E102",
+        role="employee",
+        action="chat",
+        outcome="ok",
+    )
+    beta_ref = logger.log_refused_question(
+        company_id="beta_labs",
+        question="beta missing policy?",
+        reason="below_floor",
+    )
+    assert beta_ev["company_id"] == "beta_labs"
+    assert beta_ref["company_id"] == "beta_labs"
+
+    raw_before = log_file.read_bytes().splitlines(keepends=True)
+    beta_bytes_before = [ln for ln in raw_before if b'"beta_labs"' in ln]
+    assert len(beta_bytes_before) == 2
+
+    monkeypatch.setattr("builtins.input", lambda _prompt: "alpha_corp")
+    monkeypatch.setattr(
+        delete_company,
+        "delete_company_data_db",
+        lambda **_kw: {"employees_deleted": 0},
+    )
+    monkeypatch.setattr(
+        delete_company,
+        "delete_company_vectors_and_files",
+        lambda **_kw: {"vectors_deleted": 0},
+    )
+    res = delete_company.run_delete_company("alpha_corp", audit_log_path=log_file)
+    assert res is not None
+    assert res["audit_events_deleted"] == 2
+
+    raw_after = log_file.read_bytes().splitlines(keepends=True)
+    assert raw_after == beta_bytes_before
+    assert all(b"alpha_corp" not in ln for ln in raw_after)
+
+
 @pytest.mark.live
 def test_live_groundedness_rejects_near_miss_unanswerable() -> None:
     """Guard against regressions on high-similarity near-miss unanswerable queries."""

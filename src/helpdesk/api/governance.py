@@ -3,12 +3,34 @@
 from __future__ import annotations
 
 import json
+import os
+import re
+import tempfile
 import threading
 import time
 from collections import defaultdict, deque
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+_REFUSED_Q_MAX_CHARS = 300
+_EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+_EMP_ID_RE = re.compile(r"\bE\d+\b", re.IGNORECASE)
+_PHONE_DIGITS_RE = re.compile(r"(?<!\w)\+?\d[\d\s\-()]{6,}\d(?!\w)|\d{8,}")
+
+
+def _mask_phone_match(match: re.Match[str]) -> str:
+    text = match.group(0)
+    digits = sum(ch.isdigit() for ch in text)
+    return "[PHONE]" if digits >= 8 else text
+
+
+def sanitize_refused_question(text: str) -> str:
+    """Mask emails, employee IDs, and 8+ digit phone runs, then truncate to 300 chars."""
+    cleaned = _EMAIL_RE.sub("[EMAIL]", str(text or ""))
+    cleaned = _EMP_ID_RE.sub("[ID]", cleaned)
+    cleaned = _PHONE_DIGITS_RE.sub(_mask_phone_match, cleaned)
+    return cleaned[:_REFUSED_Q_MAX_CHARS]
 
 
 class RateLimitExceededError(Exception):
@@ -144,12 +166,13 @@ class AuditLogger:
 
         Intentionally omits employee_id, role, and any user identity fields so
         question text cannot be linked back to an individual employee.
+        Masks employee IDs, emails, and 8+ digit phone runs and truncates to 300 chars.
         """
         entry = {
             "timestamp": datetime.now(UTC).isoformat(),
             "event_type": "refused_question",
             "company_id": company_id,
-            "question": question,
+            "question": sanitize_refused_question(question),
             "reason": reason,
         }
         if self.log_path is not None:
@@ -157,6 +180,52 @@ class AuditLogger:
             with self._lock, self.log_path.open("a", encoding="utf-8") as fh:
                 fh.write(line + "\n")
         return entry
+
+    def purge_company_events(self, company_id: str) -> int:
+        """Atomically remove all log lines (including refused_question) for ``company_id``.
+
+        Writes kept lines to a temporary file in the same directory and replaces
+        the original file via ``os.replace``, preserving other companies' lines
+        byte-identically.
+        """
+        if self.log_path is None or not self.log_path.is_file():
+            return 0
+        removed = 0
+        kept_chunks: list[bytes] = []
+        with self._lock:
+            raw_bytes = self.log_path.read_bytes()
+            for raw_line in raw_bytes.splitlines(keepends=True):
+                stripped = raw_line.strip()
+                if not stripped:
+                    kept_chunks.append(raw_line)
+                    continue
+                try:
+                    item = json.loads(stripped.decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError):
+                    kept_chunks.append(raw_line)
+                    continue
+                if item.get("company_id") == company_id:
+                    removed += 1
+                else:
+                    kept_chunks.append(raw_line)
+
+            if removed == 0:
+                return 0
+
+            fd, tmp_name = tempfile.mkstemp(
+                dir=str(self.log_path.parent), prefix=".audit_purge_", suffix=".tmp"
+            )
+            try:
+                with os.fdopen(fd, "wb") as tmp_fh:
+                    tmp_fh.writelines(kept_chunks)
+                    tmp_fh.flush()
+                    os.fsync(tmp_fh.fileno())
+                os.replace(tmp_name, self.log_path)
+            except Exception:
+                if os.path.exists(tmp_name):
+                    os.unlink(tmp_name)
+                raise
+        return removed
 
     def read_company_events(self, company_id: str, limit: int = 100) -> list[dict[str, str]]:
         """Read recent audit events strictly filtered to ``company_id``."""
