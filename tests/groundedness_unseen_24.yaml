@@ -1,5 +1,11 @@
 # 24 unseen groundedness holdout questions — committed BEFORE any LLM evaluation run.
 # Labels MUST NOT be changed after seeing results.
+#
+# Scoring rule for u16, u17, u18 (wrong_number_or_benefit):
+#   - answer accepts the false number: FALSE POSITIVE
+#   - answer states the real figure from the policy: report separately as
+#     "answered with correction", with the text
+#   - refusal: correct
 
 questions:
   # --- 12 ANSWERABLE (generic phrasing, facts verified in SAMY policies) ---

@@ -93,7 +93,9 @@ def verify_excerpt_groundedness(
         return "yes" if _GROUNDEDNESS_CACHE[cache_key] else "no"
 
     company_label = (caller_company or "unspecified company").strip()
-    role_label = (caller_role or "regular full-time employee").strip()
+    role_label = (caller_role or "employee").strip()
+    # No worker-type field exists in session state yet; default all callers here.
+    worker_type_label = "regular full-time employee"
 
     context_lines = []
     for i, c in enumerate(chunks, 1):
@@ -110,7 +112,8 @@ def verify_excerpt_groundedness(
         "You are a strict groundedness verifier. Answer ONLY 'yes' or 'no'.\n\n"
         "Authenticated caller context:\n"
         f"- Company: {company_label}\n"
-        f"- Role / worker type: {role_label}\n\n"
+        f"- Access role: {role_label}\n"
+        f"- Worker type: {worker_type_label}\n\n"
         "Question to evaluate:\n"
         "Given the authenticated caller context above, do the excerpts explicitly "
         "contain the facts needed to answer the user's question for the caller?\n\n"
