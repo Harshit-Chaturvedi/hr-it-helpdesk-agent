@@ -25,29 +25,32 @@ def test_branding_hex_color_validation() -> None:
 
 
 def test_branding_logo_url_validation() -> None:
-    # Bundled relative assets allowed
+    # Bundled relative assets allowed, including /static/brands/<company_id>/logo.<svg|png>
     assert validate_logo_url("/static/mascot.svg") == "/static/mascot.svg"
+    assert (
+        validate_logo_url("/static/brands/alpha_corp/logo.svg")
+        == "/static/brands/alpha_corp/logo.svg"
+    )
+    assert (
+        validate_logo_url("/static/brands/alpha_corp/logo.png")
+        == "/static/brands/alpha_corp/logo.png"
+    )
     assert validate_logo_url(None) is None
     assert validate_logo_url("") is None
 
-    # Unsafe / unallowlisted URLs rejected
+    # External URLs, traversal, and non-matching brand paths rejected
     for bad in (
         "/static/../secret.png",
         "//evil.example.com/logo.png",
         "javascript:alert(1)",
         "data:image/svg+xml,<svg/>",
         "http://cdn.trusted.example/logo.png",
-        "https://unlisted.example.com/logo.png",
+        "https://cdn.trusted.example/logo.png",
+        "/static/brands/alpha_corp/logo.gif",
+        "/static/brands/alpha_corp/sub/logo.png",
     ):
         with pytest.raises(ValueError):
-            validate_logo_url(bad, allowed_hosts=["cdn.trusted.example"])
-
-    # Explicitly allowlisted HTTPS host permitted
-    ok = validate_logo_url(
-        "https://cdn.trusted.example/logo.png",
-        allowed_hosts=["cdn.trusted.example"],
-    )
-    assert ok == "https://cdn.trusted.example/logo.png"
+            validate_logo_url(bad)
 
     b = CompanyBranding(
         company_id="samy_web_technologies",

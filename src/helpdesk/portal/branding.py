@@ -11,11 +11,11 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
 HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+BRAND_LOGO_RE = re.compile(r"^/static/brands/[a-zA-Z0-9_-]+/logo\.(?:svg|png)$")
 
 
 def validate_hex_color(value: str) -> str:
@@ -26,31 +26,23 @@ def validate_hex_color(value: str) -> str:
     return cleaned.lower()
 
 
-def validate_logo_url(
-    url: str | None, allowed_hosts: list[str] | tuple[str, ...] = ()
-) -> str | None:
-    """Allow only bundled /static/ paths or HTTPS URLs on the company's host allowlist."""
+def validate_logo_url(url: str | None) -> str | None:
+    """Allow only bundled /static/ paths (including /static/brands/<company_id>/logo.<svg|png>)."""
     if url is None:
         return None
     cleaned = str(url).strip()
     if not cleaned:
         return None
 
-    # Allow same-origin bundled static assets only (no protocol-relative // or traversal)
-    if cleaned.startswith("/static/"):
-        if ".." in cleaned or "\\" in cleaned or "//" in cleaned:
-            raise ValueError(f"Unsafe relative logo path: {url!r}")
-        return cleaned
-
-    parsed = urlparse(cleaned)
-    if parsed.scheme.lower() != "https" or not parsed.hostname:
+    if not cleaned.startswith("/static/"):
         raise ValueError(
-            f"Logo URL must be a /static/ asset or an https:// URL on an allowed host: {url!r}"
+            f"Logo URL must be a bundled /static/ asset path: {url!r}"
         )
-    allowed_norm = {h.strip().lower() for h in allowed_hosts if h.strip()}
-    if parsed.hostname.lower() not in allowed_norm:
+    if ".." in cleaned or "\\" in cleaned or "//" in cleaned:
+        raise ValueError(f"Unsafe relative logo path: {url!r}")
+    if cleaned.startswith("/static/brands/") and not BRAND_LOGO_RE.fullmatch(cleaned):
         raise ValueError(
-            f"Logo host {parsed.hostname!r} is not in allowed_logo_hosts for this company."
+            "Brand logos must follow /static/brands/<company_id>/logo.<svg|png>."
         )
     return cleaned
 
@@ -70,7 +62,6 @@ class CompanyBranding(BaseModel):
         "Ask about company policies, your leave balance, or IT support."
     )
     suggested_questions: list[str] = Field(default_factory=list)
-    allowed_logo_hosts: list[str] = Field(default_factory=list)
 
     @field_validator("accent_color", "highlight_color")
     @classmethod
@@ -83,9 +74,7 @@ class CompanyBranding(BaseModel):
         return validate_logo_url(value)
 
     @model_validator(mode="after")
-    def _check_logo(self) -> CompanyBranding:
-        if self.allowed_logo_hosts:
-            self.logo_url = validate_logo_url(self.logo_url, self.allowed_logo_hosts)
+    def _check_initial(self) -> CompanyBranding:
         if not self.logo_initial.strip():
             source = self.company_name.strip() or self.company_id.strip()
             self.logo_initial = (source[:1] or "H").upper()
@@ -130,7 +119,6 @@ SAMY_DEMO_BRANDING = CompanyBranding(
         "What is the work-from-home policy?",
         "How do I claim the home office stipend?",
     ],
-    allowed_logo_hosts=[],
 )
 
 COMPANY_BRANDING: dict[str, CompanyBranding] = {
