@@ -1,102 +1,122 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-label="Sam, the SAMY WEB TECHNOLOGIES helpdesk mascot">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-label="Sam, the helpdesk assistant mascot">
   <defs>
-    <linearGradient id="samHeadGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#4338ca" />
-      <stop offset="55%" stop-color="#312e81" />
-      <stop offset="100%" stop-color="#1e1b4b" />
+    <linearGradient id="samShellGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="60%" stop-color="#f1f5f9" />
+      <stop offset="100%" stop-color="#cbd5e1" />
     </linearGradient>
-    <linearGradient id="samBodyGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#3730a3" />
-      <stop offset="100%" stop-color="#1e1b4b" />
+    <linearGradient id="samShellSide" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#e2e8f0" />
+      <stop offset="100%" stop-color="#94a3b8" />
     </linearGradient>
     <linearGradient id="samVisorGrad" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#1e293b" />
-      <stop offset="100%" stop-color="#0b1120" />
+      <stop offset="0%" stop-color="#0f172a" />
+      <stop offset="65%" stop-color="#172554" />
+      <stop offset="100%" stop-color="#0c1528" />
     </linearGradient>
-    <linearGradient id="samEarGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+    <linearGradient id="samAccentGrad" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#2dd4bf" />
-      <stop offset="100%" stop-color="#0d9488" />
+      <stop offset="100%" stop-color="#0284c7" />
     </linearGradient>
+    <linearGradient id="samEyeGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#7dd3fc" />
+      <stop offset="100%" stop-color="#22d3ee" />
+    </linearGradient>
+    <radialGradient id="samGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0" />
+    </radialGradient>
     <radialGradient id="samCheekGrad" cx="50%" cy="50%" r="50%">
       <stop offset="0%" stop-color="#fda4af" stop-opacity="0.9" />
       <stop offset="100%" stop-color="#fb7185" stop-opacity="0" />
     </radialGradient>
-    <linearGradient id="samBadgeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#fde047" />
-      <stop offset="100%" stop-color="#f59e0b" />
-    </linearGradient>
+    <radialGradient id="samOrbGrad" cx="35%" cy="30%" r="70%">
+      <stop offset="0%" stop-color="#fecdd3" />
+      <stop offset="55%" stop-color="#fb7185" />
+      <stop offset="100%" stop-color="#e11d48" />
+    </radialGradient>
   </defs>
 
-  <!-- Soft ground shadow -->
-  <ellipse cx="60" cy="116" rx="28" ry="3.5" fill="#0f172a" opacity="0.16" />
+  <!-- Soft hovering ground shadow -->
+  <ellipse cx="60" cy="115" rx="26" ry="3.4" fill="#0f172a" opacity="0.16" />
 
-  <!-- Subtle headphone arch -->
-  <path d="M24 50 C24 20, 96 20, 96 50" fill="none" stroke="#14b8a6" stroke-width="5.5" stroke-linecap="round" opacity="0.9" />
+  <!-- Subtle headphone band -->
+  <path d="M22 51 C22 18, 98 18, 98 51" fill="none" stroke="url(#samAccentGrad)" stroke-width="5" stroke-linecap="round" opacity="0.95" />
 
-  <!-- Antenna stem + glowing coral bulb -->
-  <line x1="60" y1="26" x2="60" y2="13" stroke="#312e81" stroke-width="4" stroke-linecap="round" />
-  <circle cx="60" cy="10.5" r="8.5" fill="#fb7185" opacity="0.22" />
-  <circle cx="60" cy="10.5" r="6" fill="#fb7185" />
-  <circle cx="57.8" cy="8.5" r="2.1" fill="#fff1f2" opacity="0.95" />
+  <!-- Antenna stem + glossy coral orb -->
+  <line x1="60" y1="24" x2="60" y2="13" stroke="#94a3b8" stroke-width="3.4" stroke-linecap="round" />
+  <circle cx="60" cy="10" r="8.5" fill="#fb7185" opacity="0.22" />
+  <circle cx="60" cy="10" r="5.6" fill="url(#samOrbGrad)" />
+  <circle cx="58" cy="8" r="1.9" fill="#ffffff" opacity="0.9" />
 
-  <!-- Cozy rounded earcups -->
-  <rect x="11" y="42" width="14" height="28" rx="7" fill="url(#samEarGrad)" />
-  <rect x="14.5" y="48" width="5" height="16" rx="2.5" fill="#99f6e4" opacity="0.65" />
-  <rect x="95" y="42" width="14" height="28" rx="7" fill="url(#samEarGrad)" />
-  <rect x="100.5" y="48" width="5" height="16" rx="2.5" fill="#99f6e4" opacity="0.65" />
+  <!-- Sculpted headset earcups -->
+  <rect x="10" y="42" width="13" height="27" rx="6.5" fill="url(#samAccentGrad)" />
+  <rect x="12.5" y="47" width="4" height="17" rx="2" fill="#e0f2fe" opacity="0.65" />
+  <rect x="97" y="42" width="13" height="27" rx="6.5" fill="url(#samAccentGrad)" />
+  <rect x="103.5" y="47" width="4" height="17" rx="2" fill="#e0f2fe" opacity="0.65" />
 
-  <!-- Round friendly head -->
-  <rect x="20" y="24" width="80" height="60" rx="28" fill="url(#samHeadGrad)" />
-  <rect x="23" y="27" width="74" height="54" rx="25" fill="none" stroke="#818cf8" stroke-width="1.5" opacity="0.35" />
+  <!-- Ceramic rounded head shell -->
+  <rect x="19" y="23" width="82" height="60" rx="29" fill="url(#samShellGrad)" stroke="#cbd5e1" stroke-width="1.4" />
+  <!-- Top dome glossy highlight -->
+  <ellipse cx="60" cy="29.5" rx="24" ry="3.8" fill="#ffffff" opacity="0.88" />
+  <!-- Soft chin bevel -->
+  <path d="M36 77 Q60 81 84 77" stroke="#94a3b8" stroke-width="1.4" fill="none" stroke-linecap="round" opacity="0.35" />
 
-  <!-- Curved glass visor -->
-  <rect x="28" y="34" width="64" height="39" rx="18" fill="url(#samVisorGrad)" />
-  <!-- Glossy top reflection -->
-  <path d="M36 42 Q60 35 84 42" stroke="#5eead4" stroke-width="2.5" stroke-linecap="round" fill="none" opacity="0.28" />
-  <ellipse cx="41" cy="39.5" rx="6" ry="2.2" fill="#e0f2fe" opacity="0.22" transform="rotate(-12 41 39.5)" />
+  <!-- Deep glossy glass visor -->
+  <rect x="27" y="33" width="66" height="40" rx="19" fill="url(#samVisorGrad)" />
+  <rect x="28.5" y="34.5" width="63" height="37" rx="17.5" fill="none" stroke="#38bdf8" stroke-width="1.2" opacity="0.32" />
+  <!-- Curved screen glare -->
+  <path d="M35 41.5 Q56 35 76 39" stroke="#e0f2fe" stroke-width="2.4" stroke-linecap="round" fill="none" opacity="0.22" />
+  <ellipse cx="40" cy="39.2" rx="5.5" ry="1.9" fill="#e0f2fe" opacity="0.26" transform="rotate(-10 40 39.2)" />
 
-  <!-- Friendly eyebrows -->
-  <path d="M41 43 Q46 40 51 43" stroke="#5eead4" stroke-width="2" stroke-linecap="round" fill="none" opacity="0.65" />
-  <path d="M69 43 Q74 40 79 43" stroke="#5eead4" stroke-width="2" stroke-linecap="round" fill="none" opacity="0.65" />
+  <!-- Friendly subtle brows -->
+  <path d="M40 43 Q45.5 39.8 51 43" stroke="#7dd3fc" stroke-width="1.9" stroke-linecap="round" fill="none" opacity="0.55" />
+  <path d="M69 43 Q74.5 39.8 80 43" stroke="#7dd3fc" stroke-width="1.9" stroke-linecap="round" fill="none" opacity="0.55" />
 
-  <!-- Big glossy eyes with dual sparkles -->
-  <circle cx="46" cy="52.5" r="6.5" fill="#2dd4bf" />
-  <circle cx="46" cy="53" r="4.8" fill="#0f766e" opacity="0.35" />
-  <circle cx="43.8" cy="49.8" r="2.4" fill="#ffffff" />
-  <circle cx="48.5" cy="55" r="1.2" fill="#ccfbf1" opacity="0.9" />
+  <!-- Expressive luminous eyes + dual catchlights -->
+  <circle cx="46" cy="52.5" r="9.5" fill="url(#samGlow)" />
+  <circle cx="46" cy="52.5" r="6.3" fill="url(#samEyeGrad)" />
+  <circle cx="43.8" cy="49.7" r="2.3" fill="#ffffff" />
+  <circle cx="48.6" cy="55.1" r="1.2" fill="#e0f2fe" />
 
-  <circle cx="74" cy="52.5" r="6.5" fill="#2dd4bf" />
-  <circle cx="74" cy="53" r="4.8" fill="#0f766e" opacity="0.35" />
-  <circle cx="71.8" cy="49.8" r="2.4" fill="#ffffff" />
-  <circle cx="76.5" cy="55" r="1.2" fill="#ccfbf1" opacity="0.9" />
+  <circle cx="74" cy="52.5" r="9.5" fill="url(#samGlow)" />
+  <circle cx="74" cy="52.5" r="6.3" fill="url(#samEyeGrad)" />
+  <circle cx="71.8" cy="49.7" r="2.3" fill="#ffffff" />
+  <circle cx="76.6" cy="55.1" r="1.2" fill="#e0f2fe" />
 
-  <!-- Rosy blushing cheeks -->
-  <ellipse cx="36.5" cy="60.5" rx="6.5" ry="4" fill="url(#samCheekGrad)" />
-  <ellipse cx="83.5" cy="60.5" rx="6.5" ry="4" fill="url(#samCheekGrad)" />
+  <!-- Warm rosy blush cheeks -->
+  <ellipse cx="36" cy="61" rx="6.2" ry="3.8" fill="url(#samCheekGrad)" />
+  <ellipse cx="84" cy="61" rx="6.2" ry="3.8" fill="url(#samCheekGrad)" />
 
-  <!-- Warm joyful smile -->
-  <path d="M51 60.5 Q60 69.5 69 60.5" stroke="#5eead4" stroke-width="3.2" stroke-linecap="round" fill="none" />
+  <!-- Bright friendly smile -->
+  <path d="M51 60.5 Q60 69 69 60.5" stroke="#7dd3fc" stroke-width="3" stroke-linecap="round" fill="none" />
 
-  <!-- Soft rounded neck -->
-  <rect x="51" y="82" width="18" height="7" rx="3.5" fill="#312e81" />
+  <!-- Sleek collar / neck ring -->
+  <rect x="49" y="81.5" width="22" height="6" rx="3" fill="url(#samAccentGrad)" />
 
-  <!-- Cozy rounded torso -->
-  <rect x="33" y="86" width="54" height="27" rx="13.5" fill="url(#samBodyGrad)" />
-  <rect x="36" y="88.5" width="48" height="22" rx="11" fill="none" stroke="#818cf8" stroke-width="1.2" opacity="0.28" />
+  <!-- Rounded ceramic hovering body (NO letter!) -->
+  <path d="M36 92 C36 86, 84 86, 84 92 L82 104 C81 110, 72 112, 60 112 C48 112, 39 110, 38 104 Z" fill="url(#samShellGrad)" stroke="#cbd5e1" stroke-width="1.3" />
+  <!-- Subtle torso contour sheen -->
+  <path d="M43 92 Q60 89 77 92" stroke="#ffffff" stroke-width="2" stroke-linecap="round" fill="none" opacity="0.9" />
 
-  <!-- Left little arm resting warmly -->
-  <path d="M35 95 Q25 97 23 103" fill="none" stroke="#14b8a6" stroke-width="6.5" stroke-linecap="round" />
-  <circle cx="22.5" cy="103.5" r="5.5" fill="#2dd4bf" />
+  <!-- Clean minimalist chest core status panel (glowing pill + 3 dots) -->
+  <rect x="45.5" y="95" width="29" height="10.5" rx="5.25" fill="#0f172a" />
+  <rect x="46.3" y="95.8" width="27.4" height="8.9" rx="4.45" fill="none" stroke="#38bdf8" stroke-width="0.9" opacity="0.45" />
+  <circle cx="53.5" cy="100.25" r="2.1" fill="#2dd4bf" />
+  <circle cx="60" cy="100.25" r="2.1" fill="#38bdf8" />
+  <circle cx="66.5" cy="100.25" r="2.1" fill="#fb7185" />
 
-  <!-- Right waving arm + cheerful palm -->
+  <!-- Left arm resting warmly -->
+  <circle cx="34" cy="93.5" r="4" fill="url(#samShellSide)" />
+  <path d="M33 94 Q24 98 22.5 104" fill="none" stroke="url(#samShellGrad)" stroke-width="7" stroke-linecap="round" />
+  <path d="M33 94 Q24 98 22.5 104" fill="none" stroke="#cbd5e1" stroke-width="1" stroke-linecap="round" opacity="0.6" />
+  <circle cx="22.5" cy="104.5" r="4.8" fill="url(#samAccentGrad)" />
+
+  <!-- Right cheerful waving arm + palm -->
   <g>
-    <path d="M85 95 Q95 92 98 83" fill="none" stroke="#14b8a6" stroke-width="6.5" stroke-linecap="round" />
-    <circle cx="99" cy="81" r="6.2" fill="#2dd4bf" />
-    <circle cx="97.5" cy="79.5" r="1.8" fill="#ccfbf1" opacity="0.7" />
+    <circle cx="86" cy="93.5" r="4" fill="url(#samShellSide)" />
+    <path d="M87 94 Q96 90 99 81" fill="none" stroke="url(#samShellGrad)" stroke-width="7" stroke-linecap="round" />
+    <circle cx="99.5" cy="79.5" r="5.2" fill="url(#samAccentGrad)" />
+    <circle cx="97.8" cy="77.8" r="1.6" fill="#e0f2fe" opacity="0.85" />
   </g>
-
-  <!-- Warm glowing chest emblem ("S") -->
-  <circle cx="60" cy="99.5" r="9.5" fill="url(#samBadgeGrad)" />
-  <circle cx="60" cy="99.5" r="7.5" fill="none" stroke="#fffbeb" stroke-width="1" opacity="0.5" />
-  <text x="60" y="103.7" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="11.5" font-weight="800" fill="#1e1b4b">S</text>
 </svg>

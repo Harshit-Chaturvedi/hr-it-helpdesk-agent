@@ -61,50 +61,50 @@
       "data-mood": mood || "greeting",
       "aria-hidden": "true"
     });
-    // Cozy headphone arch + glowing antenna
+    // Cozy headphone band + glowing coral antenna
     svg.appendChild(svgEl("path", {
-      d: "M24 50 C24 20, 96 20, 96 50",
-      fill: "none", stroke: highlightColor, "stroke-width": 5.5,
-      "stroke-linecap": "round", opacity: 0.9
+      d: "M22 51 C22 18, 98 18, 98 51",
+      fill: "none", stroke: "#2dd4bf", "stroke-width": 5, "stroke-linecap": "round", opacity: 0.95
     }));
     svg.appendChild(svgEl("line", {
-      x1: 60, y1: 26, x2: 60, y2: 13,
-      stroke: "#312e81", "stroke-width": 4, "stroke-linecap": "round"
+      x1: 60, y1: 24, x2: 60, y2: 13,
+      stroke: "#94a3b8", "stroke-width": 3.4, "stroke-linecap": "round"
     }));
-    svg.appendChild(svgEl("circle", { cx: 60, cy: 10.5, r: 8.5, fill: "#fb7185", opacity: 0.25 }));
-    svg.appendChild(svgEl("circle", { cx: 60, cy: 10.5, r: 6, class: "hd-sam-bulb", fill: "#fb7185" }));
-    svg.appendChild(svgEl("circle", { cx: 57.8, cy: 8.5, r: 2.1, fill: "#fff1f2", opacity: 0.95 }));
-    // Earcups
-    svg.appendChild(svgEl("rect", { x: 11, y: 42, width: 14, height: 28, rx: 7, fill: highlightColor }));
-    svg.appendChild(svgEl("rect", { x: 95, y: 42, width: 14, height: 28, rx: 7, fill: highlightColor }));
-    // Round head + curved visor
-    svg.appendChild(svgEl("rect", { x: 20, y: 24, width: 80, height: 60, rx: 28, fill: "#312e81" }));
-    svg.appendChild(svgEl("rect", { x: 28, y: 34, width: 64, height: 39, rx: 18, fill: "#0f172a" }));
+    svg.appendChild(svgEl("circle", { cx: 60, cy: 10, r: 8.5, fill: "#fb7185", opacity: 0.22 }));
+    svg.appendChild(svgEl("circle", { cx: 60, cy: 10, r: 5.6, class: "hd-sam-bulb", fill: "#fb7185" }));
+    svg.appendChild(svgEl("circle", { cx: 58, cy: 8, r: 1.9, fill: "#ffffff", opacity: 0.9 }));
+    // Headset earcups
+    svg.appendChild(svgEl("rect", { x: 10, y: 42, width: 13, height: 27, rx: 6.5, fill: "#0ea5e9" }));
+    svg.appendChild(svgEl("rect", { x: 97, y: 42, width: 13, height: 27, rx: 6.5, fill: "#0ea5e9" }));
+    // Pearl-white ceramic head + deep glossy visor
+    svg.appendChild(svgEl("rect", { x: 19, y: 23, width: 82, height: 60, rx: 29, fill: "#f8fafc", stroke: "#cbd5e1", "stroke-width": 1.4 }));
+    svg.appendChild(svgEl("rect", { x: 27, y: 33, width: 66, height: 40, rx: 19, fill: "#0f172a" }));
     svg.appendChild(svgEl("path", {
-      d: "M36 42 Q60 35 84 42",
-      stroke: "#5eead4", "stroke-width": 2.5, "stroke-linecap": "round", fill: "none", opacity: 0.28
+      d: "M35 41.5 Q56 35 76 39",
+      stroke: "#e0f2fe", "stroke-width": 2.4, "stroke-linecap": "round", fill: "none", opacity: 0.22
     }));
-    // Glossy eyes with dual sparkles + blush cheeks + warm smile
-    svg.appendChild(svgEl("circle", { cx: 46, cy: 52.5, r: 6.5, fill: "#2dd4bf" }));
-    svg.appendChild(svgEl("circle", { cx: 43.8, cy: 49.8, r: 2.4, fill: "#ffffff" }));
-    svg.appendChild(svgEl("circle", { cx: 74, cy: 52.5, r: 6.5, fill: "#2dd4bf" }));
-    svg.appendChild(svgEl("circle", { cx: 71.8, cy: 49.8, r: 2.4, fill: "#ffffff" }));
-    svg.appendChild(svgEl("ellipse", { cx: 36.5, cy: 60.5, rx: 5.5, ry: 3, fill: "#fb7185", opacity: 0.55 }));
-    svg.appendChild(svgEl("ellipse", { cx: 83.5, cy: 60.5, rx: 5.5, ry: 3, fill: "#fb7185", opacity: 0.55 }));
+    // Luminous sky-cyan eyes + dual catchlights + blush + smile
+    svg.appendChild(svgEl("circle", { cx: 46, cy: 52.5, r: 6.3, fill: "#38bdf8" }));
+    svg.appendChild(svgEl("circle", { cx: 43.8, cy: 49.7, r: 2.3, fill: "#ffffff" }));
+    svg.appendChild(svgEl("circle", { cx: 74, cy: 52.5, r: 6.3, fill: "#38bdf8" }));
+    svg.appendChild(svgEl("circle", { cx: 71.8, cy: 49.7, r: 2.3, fill: "#ffffff" }));
+    svg.appendChild(svgEl("ellipse", { cx: 36, cy: 61, rx: 5.5, ry: 3, fill: "#fb7185", opacity: 0.55 }));
+    svg.appendChild(svgEl("ellipse", { cx: 84, cy: 61, rx: 5.5, ry: 3, fill: "#fb7185", opacity: 0.55 }));
     svg.appendChild(svgEl("path", {
       class: "hd-sam-mouth",
-      d: "M51 60.5 Q60 69.5 69 60.5",
-      stroke: "#5eead4", "stroke-width": 3.2, "stroke-linecap": "round", fill: "none"
+      d: "M51 60.5 Q60 69 69 60.5",
+      stroke: "#7dd3fc", "stroke-width": 3, "stroke-linecap": "round", fill: "none"
     }));
-    // Rounded torso + badge
-    svg.appendChild(svgEl("rect", { x: 33, y: 86, width: 54, height: 27, rx: 13.5, fill: "#312e81" }));
-    svg.appendChild(svgEl("circle", { cx: 60, cy: 99.5, r: 9.2, fill: "#f59e0b" }));
-    const emblem = svgEl("text", {
-      x: 60, y: 103.5, "text-anchor": "middle",
-      "font-family": "system-ui, sans-serif", "font-size": 11, "font-weight": 800, fill: "#1e1b4b"
-    });
-    emblem.textContent = "S";
-    svg.appendChild(emblem);
+    // Ceramic hovering body + minimalist 3-dot status core (no letter)
+    svg.appendChild(svgEl("rect", { x: 49, y: 81.5, width: 22, height: 6, rx: 3, fill: "#0ea5e9" }));
+    svg.appendChild(svgEl("path", {
+      d: "M36 92 C36 86, 84 86, 84 92 L82 104 C81 110, 72 112, 60 112 C48 112, 39 110, 38 104 Z",
+      fill: "#f8fafc", stroke: "#cbd5e1", "stroke-width": 1.3
+    }));
+    svg.appendChild(svgEl("rect", { x: 45.5, y: 95, width: 29, height: 10.5, rx: 5.25, fill: "#0f172a" }));
+    svg.appendChild(svgEl("circle", { cx: 53.5, cy: 100.25, r: 2.1, fill: "#2dd4bf" }));
+    svg.appendChild(svgEl("circle", { cx: 60, cy: 100.25, r: 2.1, fill: "#38bdf8" }));
+    svg.appendChild(svgEl("circle", { cx: 66.5, cy: 100.25, r: 2.1, fill: "#fb7185" }));
     return svg;
   }
 

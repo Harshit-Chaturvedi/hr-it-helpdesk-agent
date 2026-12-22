@@ -65,189 +65,215 @@
     });
 
     const defs = svgEl("defs");
-    function addLinear(id, c1, c2, x2, y2) {
+    function addLinear(id, stops, x2, y2) {
       const g = svgEl("linearGradient", { id: id, x1: "0%", y1: "0%", x2: x2 || "0%", y2: y2 || "100%" });
-      g.appendChild(svgEl("stop", { offset: "0%", "stop-color": c1 }));
-      g.appendChild(svgEl("stop", { offset: "100%", "stop-color": c2 }));
+      stops.forEach(function (st) {
+        g.appendChild(svgEl("stop", { offset: st[0], "stop-color": st[1] }));
+      });
       defs.appendChild(g);
     }
-    addLinear(uid + "-head", "#4338ca", "#1e1b4b", "0%", "100%");
-    addLinear(uid + "-body", "#3730a3", "#1e1b4b", "0%", "100%");
-    addLinear(uid + "-visor", "#1e293b", "#0b1120", "0%", "100%");
-    addLinear(uid + "-ear", "#2dd4bf", "#0d9488", "100%", "100%");
-    addLinear(uid + "-badge", "#fde047", "#f59e0b", "100%", "100%");
+    addLinear(uid + "-shell", [["0%", "#ffffff"], ["60%", "#f1f5f9"], ["100%", "#cbd5e1"]], "0%", "100%");
+    addLinear(uid + "-side", [["0%", "#e2e8f0"], ["100%", "#94a3b8"]], "100%", "100%");
+    addLinear(uid + "-visor", [["0%", "#0f172a"], ["65%", "#172554"], ["100%", "#0c1528"]], "0%", "100%");
+    addLinear(uid + "-accent", [["0%", "#2dd4bf"], ["100%", "#0284c7"]], "100%", "100%");
+    addLinear(uid + "-eye", [["0%", "#7dd3fc"], ["100%", "#22d3ee"]], "0%", "100%");
+
+    const glowGrad = svgEl("radialGradient", { id: uid + "-glow", cx: "50%", cy: "50%", r: "50%" });
+    glowGrad.appendChild(svgEl("stop", { offset: "0%", "stop-color": "#38bdf8", "stop-opacity": 0.45 }));
+    glowGrad.appendChild(svgEl("stop", { offset: "100%", "stop-color": "#38bdf8", "stop-opacity": 0 }));
+    defs.appendChild(glowGrad);
+
     const cheekGrad = svgEl("radialGradient", { id: uid + "-cheek", cx: "50%", cy: "50%", r: "50%" });
     cheekGrad.appendChild(svgEl("stop", { offset: "0%", "stop-color": "#fda4af", "stop-opacity": 0.9 }));
     cheekGrad.appendChild(svgEl("stop", { offset: "100%", "stop-color": "#fb7185", "stop-opacity": 0 }));
     defs.appendChild(cheekGrad);
+
+    const orbGrad = svgEl("radialGradient", { id: uid + "-orb", cx: "35%", cy: "30%", r: "70%" });
+    orbGrad.appendChild(svgEl("stop", { offset: "0%", "stop-color": "#fecdd3" }));
+    orbGrad.appendChild(svgEl("stop", { offset: "55%", "stop-color": "#fb7185" }));
+    orbGrad.appendChild(svgEl("stop", { offset: "100%", "stop-color": "#e11d48" }));
+    defs.appendChild(orbGrad);
     svg.appendChild(defs);
 
-    // Soft ground shadow
+    // Soft hovering ground shadow
     svg.appendChild(svgEl("ellipse", {
-      cx: 60, cy: 116, rx: 28, ry: 3.5, fill: "#0f172a", opacity: 0.16
+      cx: 60, cy: 115, rx: 26, ry: 3.4, fill: "#0f172a", opacity: 0.16
     }));
 
-    // Cozy headphone arch
+    // Headphone band
     svg.appendChild(svgEl("path", {
-      d: "M24 50 C24 20, 96 20, 96 50",
-      fill: "none", stroke: "#14b8a6", "stroke-width": 5.5,
-      "stroke-linecap": "round", opacity: 0.9
+      d: "M22 51 C22 18, 98 18, 98 51",
+      fill: "none", stroke: "url(#" + uid + "-accent)", "stroke-width": 5,
+      "stroke-linecap": "round", opacity: 0.95
     }));
 
-    // Antenna stem + glowing coral bulb
+    // Antenna stem + glossy coral orb
     svg.appendChild(svgEl("line", {
-      x1: 60, y1: 26, x2: 60, y2: 13,
-      stroke: "#312e81", "stroke-width": 4, "stroke-linecap": "round"
+      x1: 60, y1: 24, x2: 60, y2: 13,
+      stroke: "#94a3b8", "stroke-width": 3.4, "stroke-linecap": "round"
     }));
     svg.appendChild(svgEl("circle", {
-      cx: 60, cy: 10.5, r: 8.5, fill: "#fb7185", opacity: 0.22
+      cx: 60, cy: 10, r: 8.5, fill: "#fb7185", opacity: 0.22
     }));
     svg.appendChild(svgEl("circle", {
-      cx: 60, cy: 10.5, r: 6, class: "sam-antenna-bulb"
+      cx: 60, cy: 10, r: 5.6, class: "sam-antenna-bulb", fill: "url(#" + uid + "-orb)"
     }));
     svg.appendChild(svgEl("circle", {
-      cx: 57.8, cy: 8.5, r: 2.1, fill: "#fff1f2", opacity: 0.95
+      cx: 58, cy: 8, r: 1.9, fill: "#ffffff", opacity: 0.9
     }));
 
-    // Rounded earcups
+    // Sculpted headset earcups
     svg.appendChild(svgEl("rect", {
-      x: 11, y: 42, width: 14, height: 28, rx: 7, fill: "url(#" + uid + "-ear)"
+      x: 10, y: 42, width: 13, height: 27, rx: 6.5, fill: "url(#" + uid + "-accent)"
     }));
     svg.appendChild(svgEl("rect", {
-      x: 14.5, y: 48, width: 5, height: 16, rx: 2.5, fill: "#99f6e4", opacity: 0.65
+      x: 12.5, y: 47, width: 4, height: 17, rx: 2, fill: "#e0f2fe", opacity: 0.65
     }));
     svg.appendChild(svgEl("rect", {
-      x: 95, y: 42, width: 14, height: 28, rx: 7, fill: "url(#" + uid + "-ear)"
+      x: 97, y: 42, width: 13, height: 27, rx: 6.5, fill: "url(#" + uid + "-accent)"
     }));
     svg.appendChild(svgEl("rect", {
-      x: 100.5, y: 48, width: 5, height: 16, rx: 2.5, fill: "#99f6e4", opacity: 0.65
-    }));
-
-    // Round friendly head
-    svg.appendChild(svgEl("rect", {
-      x: 20, y: 24, width: 80, height: 60, rx: 28, fill: "url(#" + uid + "-head)"
-    }));
-    svg.appendChild(svgEl("rect", {
-      x: 23, y: 27, width: 74, height: 54, rx: 25,
-      fill: "none", stroke: "#818cf8", "stroke-width": 1.5, opacity: 0.35
+      x: 103.5, y: 47, width: 4, height: 17, rx: 2, fill: "#e0f2fe", opacity: 0.65
     }));
 
-    // Curved glass visor + reflection
+    // Ceramic rounded head shell + specular highlight + chin bevel
     svg.appendChild(svgEl("rect", {
-      x: 28, y: 34, width: 64, height: 39, rx: 18, fill: "url(#" + uid + "-visor)"
-    }));
-    svg.appendChild(svgEl("path", {
-      d: "M36 42 Q60 35 84 42",
-      stroke: "#5eead4", "stroke-width": 2.5, "stroke-linecap": "round",
-      fill: "none", opacity: 0.28
+      x: 19, y: 23, width: 82, height: 60, rx: 29,
+      fill: "url(#" + uid + "-shell)", stroke: "#cbd5e1", "stroke-width": 1.4
     }));
     svg.appendChild(svgEl("ellipse", {
-      cx: 41, cy: 39.5, rx: 6, ry: 2.2, fill: "#e0f2fe",
-      opacity: 0.22, transform: "rotate(-12 41 39.5)"
+      cx: 60, cy: 29.5, rx: 24, ry: 3.8, fill: "#ffffff", opacity: 0.88
+    }));
+    svg.appendChild(svgEl("path", {
+      d: "M36 77 Q60 81 84 77",
+      stroke: "#94a3b8", "stroke-width": 1.4, fill: "none",
+      "stroke-linecap": "round", opacity: 0.35
     }));
 
-    // Eyebrows
+    // Deep glossy glass visor + glare
+    svg.appendChild(svgEl("rect", {
+      x: 27, y: 33, width: 66, height: 40, rx: 19, fill: "url(#" + uid + "-visor)"
+    }));
+    svg.appendChild(svgEl("rect", {
+      x: 28.5, y: 34.5, width: 63, height: 37, rx: 17.5,
+      fill: "none", stroke: "#38bdf8", "stroke-width": 1.2, opacity: 0.32
+    }));
+    svg.appendChild(svgEl("path", {
+      d: "M35 41.5 Q56 35 76 39",
+      stroke: "#e0f2fe", "stroke-width": 2.4, "stroke-linecap": "round",
+      fill: "none", opacity: 0.22
+    }));
+    svg.appendChild(svgEl("ellipse", {
+      cx: 40, cy: 39.2, rx: 5.5, ry: 1.9, fill: "#e0f2fe",
+      opacity: 0.26, transform: "rotate(-10 40 39.2)"
+    }));
+
+    // Friendly eyebrows
     const browsGroup = svgEl("g", { class: "sam-brows" });
     browsGroup.appendChild(svgEl("path", {
       class: "sam-brow-left",
-      d: "M41 43 Q46 40 51 43",
-      stroke: "#5eead4", "stroke-width": 2, "stroke-linecap": "round",
-      fill: "none", opacity: 0.65
+      d: "M40 43 Q45.5 39.8 51 43",
+      stroke: "#7dd3fc", "stroke-width": 1.9, "stroke-linecap": "round",
+      fill: "none", opacity: 0.55
     }));
     browsGroup.appendChild(svgEl("path", {
       class: "sam-brow-right",
-      d: "M69 43 Q74 40 79 43",
-      stroke: "#5eead4", "stroke-width": 2, "stroke-linecap": "round",
-      fill: "none", opacity: 0.65
+      d: "M69 43 Q74.5 39.8 80 43",
+      stroke: "#7dd3fc", "stroke-width": 1.9, "stroke-linecap": "round",
+      fill: "none", opacity: 0.55
     }));
     svg.appendChild(browsGroup);
 
-    // Default glossy eyes with dual catchlights
+    // Expressive luminous eyes with dual catchlights
     const eyesGroup = svgEl("g", { class: "sam-eyes" });
-    eyesGroup.appendChild(svgEl("circle", { cx: 46, cy: 52.5, r: 6.5, fill: "#2dd4bf" }));
-    eyesGroup.appendChild(svgEl("circle", { cx: 46, cy: 53, r: 4.8, fill: "#0f766e", opacity: 0.35 }));
-    eyesGroup.appendChild(svgEl("circle", { cx: 43.8, cy: 49.8, r: 2.4, fill: "#ffffff" }));
-    eyesGroup.appendChild(svgEl("circle", { cx: 48.5, cy: 55, r: 1.2, fill: "#ccfbf1", opacity: 0.9 }));
-    eyesGroup.appendChild(svgEl("circle", { cx: 74, cy: 52.5, r: 6.5, fill: "#2dd4bf" }));
-    eyesGroup.appendChild(svgEl("circle", { cx: 74, cy: 53, r: 4.8, fill: "#0f766e", opacity: 0.35 }));
-    eyesGroup.appendChild(svgEl("circle", { cx: 71.8, cy: 49.8, r: 2.4, fill: "#ffffff" }));
-    eyesGroup.appendChild(svgEl("circle", { cx: 76.5, cy: 55, r: 1.2, fill: "#ccfbf1", opacity: 0.9 }));
+    eyesGroup.appendChild(svgEl("circle", { cx: 46, cy: 52.5, r: 9.5, fill: "url(#" + uid + "-glow)" }));
+    eyesGroup.appendChild(svgEl("circle", { cx: 46, cy: 52.5, r: 6.3, fill: "url(#" + uid + "-eye)" }));
+    eyesGroup.appendChild(svgEl("circle", { cx: 43.8, cy: 49.7, r: 2.3, fill: "#ffffff" }));
+    eyesGroup.appendChild(svgEl("circle", { cx: 48.6, cy: 55.1, r: 1.2, fill: "#e0f2fe" }));
+    eyesGroup.appendChild(svgEl("circle", { cx: 74, cy: 52.5, r: 9.5, fill: "url(#" + uid + "-glow)" }));
+    eyesGroup.appendChild(svgEl("circle", { cx: 74, cy: 52.5, r: 6.3, fill: "url(#" + uid + "-eye)" }));
+    eyesGroup.appendChild(svgEl("circle", { cx: 71.8, cy: 49.7, r: 2.3, fill: "#ffffff" }));
+    eyesGroup.appendChild(svgEl("circle", { cx: 76.6, cy: 55.1, r: 1.2, fill: "#e0f2fe" }));
     svg.appendChild(eyesGroup);
 
-    // Happy crescent eyes (shown when data-mood="happy")
+    // Happy crescent eyes
     const happyEyes = svgEl("g", { class: "sam-eyes-happy", opacity: currentMood === "happy" ? 1 : 0 });
     happyEyes.appendChild(svgEl("path", {
       d: "M40 53 Q46 46 52 53",
-      stroke: "#5eead4", "stroke-width": 3.4, "stroke-linecap": "round", fill: "none"
+      stroke: "#7dd3fc", "stroke-width": 3.4, "stroke-linecap": "round", fill: "none"
     }));
     happyEyes.appendChild(svgEl("path", {
       d: "M68 53 Q74 46 80 53",
-      stroke: "#5eead4", "stroke-width": 3.4, "stroke-linecap": "round", fill: "none"
+      stroke: "#7dd3fc", "stroke-width": 3.4, "stroke-linecap": "round", fill: "none"
     }));
     svg.appendChild(happyEyes);
     if (currentMood === "happy") {
       eyesGroup.setAttribute("opacity", "0");
     }
 
-    // Rosy blushing cheeks
+    // Warm rosy blush cheeks
     svg.appendChild(svgEl("ellipse", {
-      cx: 36.5, cy: 60.5, rx: 6.5, ry: 4, fill: "url(#" + uid + "-cheek)"
+      cx: 36, cy: 61, rx: 6.2, ry: 3.8, fill: "url(#" + uid + "-cheek)"
     }));
     svg.appendChild(svgEl("ellipse", {
-      cx: 83.5, cy: 60.5, rx: 6.5, ry: 4, fill: "url(#" + uid + "-cheek)"
+      cx: 84, cy: 61, rx: 6.2, ry: 3.8, fill: "url(#" + uid + "-cheek)"
     }));
 
-    // Expressive mouth
+    // Bright friendly smile
     svg.appendChild(svgEl("path", {
       class: "sam-mouth",
       d: moodMouthPath(currentMood),
-      stroke: currentMood === "error" ? "#fb7185" : currentMood === "confused" ? "#f59e0b" : "#5eead4",
-      "stroke-width": 3.2,
+      stroke: currentMood === "error" ? "#fb7185" : currentMood === "confused" ? "#fbbf24" : "#7dd3fc",
+      "stroke-width": 3,
       "stroke-linecap": "round",
       fill: "none"
     }));
 
-    // Neck + cozy torso
+    // Sleek neck collar
     svg.appendChild(svgEl("rect", {
-      x: 51, y: 82, width: 18, height: 7, rx: 3.5, fill: "#312e81"
-    }));
-    svg.appendChild(svgEl("rect", {
-      x: 33, y: 86, width: 54, height: 27, rx: 13.5, fill: "url(#" + uid + "-body)"
-    }));
-    svg.appendChild(svgEl("rect", {
-      x: 36, y: 88.5, width: 48, height: 22, rx: 11,
-      fill: "none", stroke: "#818cf8", "stroke-width": 1.2, opacity: 0.28
+      x: 49, y: 81.5, width: 22, height: 6, rx: 3, fill: "url(#" + uid + "-accent)"
     }));
 
-    // Left resting arm
+    // Ceramic rounded hovering body (no letter!)
     svg.appendChild(svgEl("path", {
-      d: "M35 95 Q25 97 23 103",
-      fill: "none", stroke: "#14b8a6", "stroke-width": 6.5, "stroke-linecap": "round"
+      d: "M36 92 C36 86, 84 86, 84 92 L82 104 C81 110, 72 112, 60 112 C48 112, 39 110, 38 104 Z",
+      fill: "url(#" + uid + "-shell)", stroke: "#cbd5e1", "stroke-width": 1.3
     }));
-    svg.appendChild(svgEl("circle", { cx: 22.5, cy: 103.5, r: 5.5, fill: "#2dd4bf" }));
+    svg.appendChild(svgEl("path", {
+      d: "M43 92 Q60 89 77 92",
+      stroke: "#ffffff", "stroke-width": 2, "stroke-linecap": "round", fill: "none", opacity: 0.9
+    }));
+
+    // Minimalist chest status core (glowing pill + 3 dots)
+    svg.appendChild(svgEl("rect", {
+      x: 45.5, y: 95, width: 29, height: 10.5, rx: 5.25, fill: "#0f172a"
+    }));
+    svg.appendChild(svgEl("rect", {
+      x: 46.3, y: 95.8, width: 27.4, height: 8.9, rx: 4.45,
+      fill: "none", stroke: "#38bdf8", "stroke-width": 0.9, opacity: 0.45
+    }));
+    svg.appendChild(svgEl("circle", { cx: 53.5, cy: 100.25, r: 2.1, fill: "#2dd4bf" }));
+    svg.appendChild(svgEl("circle", { cx: 60, cy: 100.25, r: 2.1, fill: "#38bdf8" }));
+    svg.appendChild(svgEl("circle", { cx: 66.5, cy: 100.25, r: 2.1, fill: "#fb7185" }));
+
+    // Left resting arm
+    svg.appendChild(svgEl("circle", { cx: 34, cy: 93.5, r: 4, fill: "url(#" + uid + "-side)" }));
+    svg.appendChild(svgEl("path", {
+      d: "M33 94 Q24 98 22.5 104",
+      fill: "none", stroke: "url(#" + uid + "-shell)", "stroke-width": 7, "stroke-linecap": "round"
+    }));
+    svg.appendChild(svgEl("circle", { cx: 22.5, cy: 104.5, r: 4.8, fill: "url(#" + uid + "-accent)" }));
 
     // Right cheerful waving arm
     const waveGroup = svgEl("g", { class: "sam-wave-hand" });
+    waveGroup.appendChild(svgEl("circle", { cx: 86, cy: 93.5, r: 4, fill: "url(#" + uid + "-side)" }));
     waveGroup.appendChild(svgEl("path", {
-      d: "M85 95 Q95 92 98 83",
-      fill: "none", stroke: "#14b8a6", "stroke-width": 6.5, "stroke-linecap": "round"
+      d: "M87 94 Q96 90 99 81",
+      fill: "none", stroke: "url(#" + uid + "-shell)", "stroke-width": 7, "stroke-linecap": "round"
     }));
-    waveGroup.appendChild(svgEl("circle", { cx: 99, cy: 81, r: 6.2, fill: "#2dd4bf" }));
-    waveGroup.appendChild(svgEl("circle", { cx: 97.5, cy: 79.5, r: 1.8, fill: "#ccfbf1", opacity: 0.7 }));
+    waveGroup.appendChild(svgEl("circle", { cx: 99.5, cy: 79.5, r: 5.2, fill: "url(#" + uid + "-accent)" }));
+    waveGroup.appendChild(svgEl("circle", { cx: 97.8, cy: 77.8, r: 1.6, fill: "#e0f2fe", opacity: 0.85 }));
     svg.appendChild(waveGroup);
-
-    // Chest emblem badge ("S")
-    svg.appendChild(svgEl("circle", { cx: 60, cy: 99.5, r: 9.5, fill: "url(#" + uid + "-badge)" }));
-    svg.appendChild(svgEl("circle", {
-      cx: 60, cy: 99.5, r: 7.5, fill: "none", stroke: "#fffbeb", "stroke-width": 1, opacity: 0.5
-    }));
-    const emblemText = svgEl("text", {
-      x: 60, y: 103.7, "text-anchor": "middle",
-      "font-family": "system-ui, -apple-system, sans-serif",
-      "font-size": 11.5, "font-weight": 800, fill: "#1e1b4b"
-    });
-    emblemText.textContent = "S";
-    svg.appendChild(emblemText);
 
     return svg;
   }
