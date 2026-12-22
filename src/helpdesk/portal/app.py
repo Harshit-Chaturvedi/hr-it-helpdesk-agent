@@ -15,6 +15,7 @@ from pydantic import BaseModel
 
 from src.helpdesk.api.auth import mint_jwt_token
 from src.helpdesk.config import settings
+from src.helpdesk.portal.branding import get_company_branding
 from src.helpdesk.portal.copy import (
     ACCESSIBILITY_LABELS,
     COMPANY_NAME,
@@ -83,6 +84,7 @@ def _origin_from_url(url: str) -> str:
 
 def _render_portal_html(api_url: str) -> str:
     safe_company = escape(COMPANY_NAME)
+    branding = get_company_branding(COMPANY_ID)
     bootstrap_json = json.dumps(
         {
             "api_url": api_url.rstrip("/"),
@@ -90,6 +92,7 @@ def _render_portal_html(api_url: str) -> str:
             "company_name": COMPANY_NAME,
             "default_employee_id": DEFAULT_EMPLOYEE_ID,
             "personas": _persona_list(),
+            "branding": branding.model_dump(),
         }
     ).replace("</", "<\\/")
 
