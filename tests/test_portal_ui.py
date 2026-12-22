@@ -59,6 +59,21 @@ def test_branding_logo_url_validation() -> None:
     assert get_company_branding("samy_web_technologies").assistant_name == "Sam"
 
 
+def test_unknown_company_gets_neutral_branding_not_samy() -> None:
+    neutral = get_company_branding("delta_logistics")
+    assert neutral.company_id == "delta_logistics"
+    assert neutral.company_name == "Delta Logistics"
+    assert neutral.assistant_name == "Helpdesk Assistant"
+    assert neutral.accent_color == "#334155"
+    assert neutral.logo_url is None
+    assert neutral.logo_initial == "D"
+    assert neutral.suggested_questions == []
+    serialized = neutral.model_dump_json()
+    assert "SAMY" not in serialized.upper()
+    assert "Sam" not in neutral.assistant_name
+    assert "Sam" not in neutral.greeting
+
+
 def test_widget_has_no_demo_login_or_inner_html() -> None:
     widget_src = Path("src/helpdesk/api/static/widget.js").read_text(encoding="utf-8")
     assert "Switch Demo User" not in widget_src

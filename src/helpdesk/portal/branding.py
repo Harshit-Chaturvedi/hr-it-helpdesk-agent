@@ -58,12 +58,15 @@ class CompanyBranding(BaseModel):
 
     company_id: str
     company_name: str
-    assistant_name: str = "Sam"
-    accent_color: str = "#1e1b4b"
-    highlight_color: str = "#14b8a6"
-    logo_url: str | None = "/static/mascot.svg"
-    logo_initial: str = "S"
-    greeting: str = "Hi! Ask me about company policies, your leave balance, or IT support."
+    assistant_name: str = "Helpdesk Assistant"
+    accent_color: str = "#334155"
+    highlight_color: str = "#0f766e"
+    logo_url: str | None = None
+    logo_initial: str = ""
+    greeting: str = (
+        "Hi! I am your Helpdesk Assistant. "
+        "Ask about company policies, your leave balance, or IT support."
+    )
     suggested_questions: list[str] = Field(default_factory=list)
     allowed_logo_hosts: list[str] = Field(default_factory=list)
 
@@ -76,13 +79,33 @@ class CompanyBranding(BaseModel):
     def _check_logo(self) -> CompanyBranding:
         self.logo_url = validate_logo_url(self.logo_url, self.allowed_logo_hosts)
         if not self.logo_initial.strip():
-            self.logo_initial = (self.company_name[:1] or "H").upper()
+            source = self.company_name.strip() or self.company_id.strip()
+            self.logo_initial = (source[:1] or "H").upper()
         else:
             self.logo_initial = self.logo_initial.strip()[:2].upper()
         return self
 
 
-DEFAULT_COMPANY_BRANDING = CompanyBranding(
+def _neutral_branding_for(company_id: str) -> CompanyBranding:
+    """Build a neutral generic branding config without leaking Samy demo identity."""
+    clean_id = (company_id or "company").strip() or "company"
+    display_name = clean_id.replace("_", " ").replace("-", " ").title()
+    return CompanyBranding(
+        company_id=clean_id,
+        company_name=display_name,
+        assistant_name="Helpdesk Assistant",
+        accent_color="#334155",
+        highlight_color="#0f766e",
+        logo_url=None,
+        greeting=(
+            f"Hi! I am your Helpdesk Assistant for {display_name}. "
+            "Ask about company policies, your leave balance, or IT support."
+        ),
+        suggested_questions=[],
+    )
+
+
+SAMY_DEMO_BRANDING = CompanyBranding(
     company_id="samy_web_technologies",
     company_name="SAMY WEB TECHNOLOGIES",
     assistant_name="Sam",
@@ -103,10 +126,10 @@ DEFAULT_COMPANY_BRANDING = CompanyBranding(
 )
 
 COMPANY_BRANDING: dict[str, CompanyBranding] = {
-    DEFAULT_COMPANY_BRANDING.company_id: DEFAULT_COMPANY_BRANDING,
+    SAMY_DEMO_BRANDING.company_id: SAMY_DEMO_BRANDING,
 }
 
 
 def get_company_branding(company_id: str) -> CompanyBranding:
-    """Return validated operator branding config for ``company_id`` (falls back to default)."""
-    return COMPANY_BRANDING.get(company_id, DEFAULT_COMPANY_BRANDING)
+    """Return operator branding for ``company_id``, or a neutral generic fallback."""
+    return COMPANY_BRANDING.get(company_id) or _neutral_branding_for(company_id)
