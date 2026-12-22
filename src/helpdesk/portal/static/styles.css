@@ -1359,10 +1359,26 @@ body {
   border: 0;
 }
 
+html {
+  scroll-padding-top: 84px;
+}
+
+.chat-clear-btn {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+body.modal-open {
+  overflow: hidden;
+}
+
 /* Responsive */
 @media (max-width: 1024px) {
   .quick-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .quick-grid-policies {
+    grid-column: 1 / -1;
   }
   .workspace-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -1370,32 +1386,69 @@ body {
 }
 
 @media (max-width: 640px) {
+  .demo-ribbon {
+    padding: 5px 10px;
+    font-size: 11px;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    justify-content: flex-start;
+  }
+  .demo-ribbon > span:not(.demo-pill) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .page-shell {
-    padding: 12px 12px 28px;
-    gap: 14px;
-  }
-  .topbar-inner {
-    padding: 10px 12px;
-  }
-  .hero-card {
-    padding: 16px;
-    flex-direction: column;
-    align-items: flex-start;
-  }
-  .hero-left {
-    flex-wrap: wrap;
+    padding: 10px 10px 24px;
     gap: 12px;
   }
+  .topbar-inner {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  .brand-sub {
+    display: none;
+  }
+  .hero-card {
+    padding: 12px 14px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .hero-left {
+    flex-wrap: nowrap;
+    gap: 10px;
+  }
   .mascot-stage {
-    width: 64px;
-    height: 64px;
+    width: 52px;
+    height: 52px;
+    flex-shrink: 0;
   }
   .quick-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+  .quick-grid-policies {
+    grid-column: auto;
+  }
   .chat-card {
-    height: 500px;
-    min-height: 400px;
+    height: 460px;
+    min-height: 360px;
+  }
+  .chat-suggestions {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+  }
+  .suggestion-chip {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .modal-card {
+    max-height: 85dvh;
+    overflow-y: auto;
   }
   .msg-row {
     max-width: 92%;

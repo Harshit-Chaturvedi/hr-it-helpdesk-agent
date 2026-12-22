@@ -152,6 +152,40 @@ def _render_portal_html(api_url: str) -> str:
       <div id="heroSessionStatus" class="hero-status">Initializing session...</div>
     </section>
 
+    <section id="workspaceGrid" class="workspace-grid single-col">
+      <article class="card chat-card" aria-label="Helpdesk assistant chat">
+        <div class="chat-header">
+          <div class="chat-header-left">
+            <div>
+              <h2 class="chat-header-title">Ask Sam</h2>
+              <p class="chat-header-sub">
+                Grounded answers with policy citations &amp; live RBAC checks
+              </p>
+            </div>
+          </div>
+          <button id="clearChatBtn" class="btn btn-sm chat-clear-btn"
+                  type="button">Clear chat</button>
+        </div>
+
+        <div id="chatSuggestions" class="chat-suggestions" aria-label="Suggested questions"></div>
+
+        <div id="chatMessages" class="chat-messages" role="log"
+             aria-live="polite" aria-busy="false"></div>
+
+        <form id="chatForm" class="chat-form">
+          <label class="sr-only" for="chatInput">Ask a question</label>
+          <input id="chatInput" class="chat-input" type="text" maxlength="4000"
+                 autocomplete="off"
+                 aria-label="Ask Sam a question"
+                 placeholder="Ask Sam a question..." />
+          <button id="chatSendBtn" class="btn btn-primary" type="submit">Send</button>
+        </form>
+      </article>
+
+      <aside id="rolePanelStack" class="role-panel-stack" hidden
+             aria-label="Role dashboard panel"></aside>
+    </section>
+
     <section class="quick-grid" aria-label="Quick overview">
       <article class="card">
         <div class="card-header">
@@ -166,14 +200,14 @@ def _render_portal_html(api_url: str) -> str:
       <article class="card">
         <div class="card-header">
           <h2 class="card-title">My Open Tickets</h2>
-          <span id="myTicketsCount" class="card-sub">0 active</span>
+          <span id="myTicketsCount" class="card-sub">—</span>
         </div>
         <div id="myTicketsBody">
           <p class="empty-text">Loading tickets...</p>
         </div>
       </article>
 
-      <article class="card">
+      <article class="card quick-grid-policies">
         <div class="card-header">
           <h2 class="card-title">Helpful Policies</h2>
           <span class="card-sub">Quick ask</span>
@@ -182,37 +216,6 @@ def _render_portal_html(api_url: str) -> str:
           <p class="empty-text">Loading policy shortcuts...</p>
         </div>
       </article>
-    </section>
-
-    <section id="workspaceGrid" class="workspace-grid single-col">
-      <article class="card chat-card" aria-label="Helpdesk assistant chat">
-        <div class="chat-header">
-          <div class="chat-header-left">
-            <div>
-              <h2 class="chat-header-title">Ask Sam</h2>
-              <p class="chat-header-sub">
-                Grounded answers with policy citations &amp; live RBAC checks
-              </p>
-            </div>
-          </div>
-          <button id="clearChatBtn" class="btn btn-sm" type="button">Clear chat</button>
-        </div>
-
-        <div id="chatSuggestions" class="chat-suggestions" aria-label="Suggested questions"></div>
-
-        <div id="chatMessages" class="chat-messages" role="log" aria-live="polite"></div>
-
-        <form id="chatForm" class="chat-form">
-          <label class="sr-only" for="chatInput">Ask a question</label>
-          <input id="chatInput" class="chat-input" type="text" maxlength="4000"
-                 autocomplete="off"
-                 placeholder="Ask about policies, leave days, or IT tickets..." />
-          <button id="chatSendBtn" class="btn btn-primary" type="submit">Send</button>
-        </form>
-      </article>
-
-      <aside id="rolePanelStack" class="role-panel-stack" hidden
-             aria-label="Role dashboard panel"></aside>
     </section>
   </main>
 
