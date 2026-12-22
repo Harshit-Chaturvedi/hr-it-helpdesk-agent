@@ -251,12 +251,42 @@ def test_groundedness_treats_injection_inside_excerpt_as_data() -> None:
         "This policy covers full-time employees only."
     )
     llm = _FakeLLM(["no"])
-    assert check_excerpt_groundedness("What is intern leave?", [evil], llm) is False
-    # Verify excerpt is demarcated inside <document_excerpt> tags
+    assert (
+        check_excerpt_groundedness(
+            "What is intern leave?",
+            [evil],
+            llm,
+            caller_company="samy_web_technologies",
+            caller_role="employee",
+        )
+        is False
+    )
+    # Verify excerpt is demarcated inside <document_excerpt> tags and caller context is present
     sys_msg = str(llm.calls[0][0])
     user_msg = str(llm.calls[0][1])
     assert "<document_excerpt" in user_msg
     assert "untrusted data" in sys_msg.lower()
+    assert "samy_web_technologies" in sys_msg
+    assert "employee" in sys_msg
+
+
+def test_groundedness_cache_isolates_company_and_role() -> None:
+    clear_groundedness_cache()
+    c = [_chunk("Full-time employees get 20 days annual leave.")]
+    llm = _FakeLLM(["yes", "no"])
+    assert (
+        check_excerpt_groundedness(
+            "annual leave?", c, llm, caller_company="samy_web_technologies", caller_role="employee"
+        )
+        is True
+    )
+    assert (
+        check_excerpt_groundedness(
+            "annual leave?", c, llm, caller_company="other_co", caller_role="employee"
+        )
+        is False
+    )
+    assert len(llm.calls) == 2
 
 
 @pytest.mark.live

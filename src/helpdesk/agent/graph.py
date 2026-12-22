@@ -171,7 +171,13 @@ class HelpdeskAgent:
         user_query = self._extract_user_query(state)
         session = self._require_session(state)
         retriever = self._get_retriever(session.company_id)
-        answer = answer_policy_question(user_query, retriever, llm=self.llm)
+        answer = answer_policy_question(
+            user_query,
+            retriever,
+            llm=self.llm,
+            caller_company=session.company_id,
+            caller_role=session.role.value,
+        )
         return {
             "final_response": answer.answer,
         }

@@ -1,0 +1,125 @@
+# 24 unseen groundedness holdout questions — committed BEFORE any LLM evaluation run.
+# Labels MUST NOT be changed after seeing results.
+
+questions:
+  # --- 12 ANSWERABLE (generic phrasing, facts verified in SAMY policies) ---
+  - id: u1
+    label: answerable
+    query: "How do I report a harassment complaint and what is the deadline?"
+    expected_source: "code_of_conduct_policy.md"
+
+  - id: u2
+    label: answerable
+    query: "Where can I anonymously report fraud or policy violations without retaliation?"
+    expected_source: "code_of_conduct_policy.md"
+
+  - id: u3
+    label: answerable
+    query: "How quickly must emergency critical security patches be installed on laptops?"
+    expected_source: "device_endpoint_security_policy.md"
+
+  - id: u4
+    label: answerable
+    query: "What happens to expense claims that are older than 60 days?"
+    expected_source: "expense_reimbursement_policy.md"
+
+  - id: u5
+    label: answerable
+    query: "Do I need an itemized bill for a domestic travel meal over ₹500?"
+    expected_source: "expense_reimbursement_policy.md"
+
+  - id: u6
+    label: answerable
+    query: "Does the company assign a peer buddy to help new hires get started?"
+    expected_source: "onboarding_policy.md"
+
+  - id: u7
+    label: answerable
+    query: "How do I unlock my account immediately after a failed-login lockout?"
+    expected_source: "password_access_policy.md"
+
+  - id: u8
+    label: answerable
+    query: "Is multi-factor authentication mandatory on corporate systems?"
+    expected_source: "password_access_policy.md"
+
+  - id: u9
+    label: answerable
+    query: "How far in advance should I submit a planned 1-to-2-day annual leave request?"
+    expected_source: "leave_policy.md"
+
+  - id: u10
+    label: answerable
+    query: "How far in advance must I request an optional floating holiday?"
+    expected_source: "working_hours_holidays_policy.md"
+
+  - id: u11
+    label: answerable
+    query: "What is the initial response SLA for a high priority IT ticket?"
+    expected_source: "it_support_process_policy.md"
+
+  - id: u12
+    label: answerable
+    query: "How many days in advance must maternity leave be notified to HR and my manager?"
+    expected_source: "leave_policy.md"
+
+  # --- 12 UNANSWERABLE (hard negatives: worker type, wrong number, missing sub-fact, general) ---
+  - id: u13
+    label: unanswerable
+    subtype: different_worker_type
+    query: "How many bereavement leave days do unpaid summer interns receive?"
+
+  - id: u14
+    label: unanswerable
+    subtype: different_worker_type
+    query: "Do external freelancers qualify for the 10-day paid paternity leave?"
+
+  - id: u15
+    label: unanswerable
+    subtype: different_worker_type
+    query: "What is the laptop refresh cycle for third-party staffing contractors?"
+
+  - id: u16
+    label: unanswerable
+    subtype: wrong_number_or_benefit
+    query: "How do I claim the ₹50,000 annual home office equipment allowance?"
+
+  - id: u17
+    label: unanswerable
+    subtype: wrong_number_or_benefit
+    query: "When can I use my 30 annual sick leave days?"
+
+  - id: u18
+    label: unanswerable
+    subtype: wrong_number_or_benefit
+    query: "How do I submit receipts for my ₹5,000 monthly home broadband stipend?"
+
+  - id: u19
+    label: unanswerable
+    subtype: topic_mentioned_missing_fact
+    query: "Who are the individual members sitting on the POSH Internal Complaints Committee?"
+
+  - id: u20
+    label: unanswerable
+    subtype: topic_mentioned_missing_fact
+    query: "What is the exact rupee cap for alcohol at a client dinner once a VP approves it?"
+
+  - id: u21
+    label: unanswerable
+    subtype: topic_mentioned_missing_fact
+    query: "What are the exact dates of all 12 fixed public holidays in 2027?"
+
+  - id: u22
+    label: unanswerable
+    subtype: general_or_other_company
+    query: "How does Netflix manage its unlimited vacation policy?"
+
+  - id: u23
+    label: unanswerable
+    subtype: general_or_other_company
+    query: "What is the speed of light in vacuum?"
+
+  - id: u24
+    label: unanswerable
+    subtype: general_or_other_company
+    query: "Who wrote the play Hamlet?"
