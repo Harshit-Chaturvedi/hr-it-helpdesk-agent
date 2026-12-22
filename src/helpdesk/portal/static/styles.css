@@ -643,8 +643,8 @@ body {
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  height: min(620px, calc(100vh - 200px));
-  min-height: 460px;
+  height: clamp(360px, calc(100vh - 330px), 560px);
+  min-height: 360px;
 }
 
 .chat-header {
