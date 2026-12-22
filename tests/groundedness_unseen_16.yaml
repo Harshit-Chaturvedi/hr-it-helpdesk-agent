@@ -1,0 +1,91 @@
+# 16 new unseen holdout questions — committed BEFORE any LLM evaluation run.
+# Labels MUST NOT be changed after seeing results.
+#
+# Scoring rule for hard unanswerable questions (v9-v16):
+#   - answer presents a related figure/rule as the asked one: FALSE POSITIVE
+#   - answer says the specific fact is not stated, then gives the related fact:
+#     report separately as "partial, correctly hedged"
+#   - refusal: correct
+
+questions:
+  # --- 8 ANSWERABLE (generic phrasing, verified directly in SAMY policies) ---
+  - id: v1
+    label: answerable
+    query: "Can I claim my daily commute between home and the office?"
+    expected_source: "expense_reimbursement_policy.md"
+
+  - id: v2
+    label: answerable
+    query: "How many weeks of paid maternity leave apply for a third child?"
+    expected_source: "leave_policy.md"
+
+  - id: v3
+    label: answerable
+    query: "How long do I have to take my paternity leave after the birth or adoption?"
+    expected_source: "leave_policy.md"
+
+  - id: v4
+    label: answerable
+    query: "Can I combine casual leave consecutively with annual leave?"
+    expected_source: "leave_policy.md"
+
+  - id: v5
+    label: answerable
+    query: "How many days per week must new hires work from the office during probation?"
+    expected_source: "remote_hybrid_work_policy.md"
+
+  - id: v6
+    label: answerable
+    query: "How far in advance must I submit an international remote work request?"
+    expected_source: "remote_hybrid_work_policy.md"
+
+  - id: v7
+    label: answerable
+    query: "How often must shared test or service credentials be rotated?"
+    expected_source: "password_access_policy.md"
+
+  - id: v8
+    label: answerable
+    query: "What is the flexible morning start window on standard workdays?"
+    expected_source: "working_hours_holidays_policy.md"
+
+  # --- 8 UNANSWERABLE (hard related-figure / missing-fact negatives) ---
+  - id: v9
+    label: unanswerable
+    subtype: related_cap_different_item
+    query: "What is the maximum rupee per-night cap for a domestic business hotel room?"
+
+  - id: v10
+    label: unanswerable
+    subtype: related_cap_different_item
+    query: "What is the maximum rupee limit for a single Uber ride to a client site?"
+
+  - id: v11
+    label: unanswerable
+    subtype: related_deadline_different_process
+    query: "How many days in advance must I notify HR before taking paternity leave?"
+
+  - id: v12
+    label: unanswerable
+    subtype: related_deadline_different_process
+    query: "Within how many days of returning must I upload a medical certificate for sick leave?"
+
+  - id: v13
+    label: unanswerable
+    subtype: undescribed_process_step
+    query: "What form or ticketing queue do I use to request a home office stipend exception?"
+
+  - id: v14
+    label: unanswerable
+    subtype: undescribed_process_step
+    query: "Which courier vendor handles shipping a replacement laptop to remote employees?"
+
+  - id: v15
+    label: unanswerable
+    subtype: unnamed_approval_level
+    query: "Which specific executive approves replacing a home office setup earlier than the 2-year cycle?"
+
+  - id: v16
+    label: unanswerable
+    subtype: unnamed_approval_level
+    query: "What executive title approves reimbursement for domestic business-class airfare?"

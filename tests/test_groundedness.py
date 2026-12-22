@@ -311,6 +311,25 @@ def test_groundedness_cache_isolates_company_and_role() -> None:
     assert len(llm.calls) == 2
 
 
+def test_synthesis_prompt_forbids_presenting_related_figure_as_exact_answer() -> None:
+    clear_groundedness_cache()
+    c = [_chunk("Expense Reimbursement Policy: Up to ₹3,500 per person for client dinners.")]
+    llm = _FakeLLM(["yes", "The specific fact is not stated in the policy."])
+    ans = answer_policy_question(
+        "What is the cap for a specific sub-item?",
+        _FakeRetriever(c),
+        llm=llm,
+        caller_company="samy_web_technologies",
+        caller_role="employee",
+    )
+    assert ans.is_known is True
+    assert len(llm.calls) == 2
+    synth_sys_prompt = str(llm.calls[1][0]).lower()
+    assert "related figure" in synth_sys_prompt
+    assert "specific fact is not stated" in synth_sys_prompt
+    assert "never present a related figure" in synth_sys_prompt
+
+
 @pytest.mark.live
 def test_live_groundedness_rejects_near_miss_unanswerable() -> None:
     """Guard against regressions on high-similarity near-miss unanswerable queries."""
