@@ -34,10 +34,18 @@ def _normalize_groundedness_output(raw: str) -> str:
 def _is_rate_limit_or_timeout(exc: Exception) -> bool:
     if isinstance(exc, TimeoutError):
         return True
+    status_code = getattr(exc, "status_code", None)
+    if status_code is None:
+        response = getattr(exc, "response", None)
+        status_code = getattr(response, "status_code", None)
+    if status_code == 429:
+        return True
+    cls_name = type(exc).__name__.lower()
+    if any(name in cls_name for name in ("ratelimiterror", "timeout")):
+        return True
     msg = str(exc).lower()
     return any(
-        tok in msg
-        for tok in ("429", "rate limit", "rate_limit_exceeded", "timeout", "timed out")
+        tok in msg for tok in ("rate limit", "rate_limit_exceeded", "timed out")
     )
 
 

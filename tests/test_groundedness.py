@@ -200,6 +200,27 @@ def test_groundedness_fails_closed_on_error_timeout_and_rate_limit() -> None:
     assert len(llm_err.calls) > calls_before
 
 
+def test_unrelated_error_containing_429_is_not_rate_limit() -> None:
+    c = [_chunk("Annual leave is 20 days per year.")]
+    ret = _FakeRetriever(c)
+    clear_groundedness_cache()
+    err = ValueError("Invalid record ID 429 in document metadata")
+    llm = _FakeLLM([err] * 4)
+    ans = answer_policy_question("How many annual leave days?", ret, llm=llm)
+    assert ans.is_known is False
+    assert ans.answer == POLICY_UNKNOWN_MESSAGE
+
+    # Real status_code == 429 IS treated as rate limit
+    class _StatusError(Exception):
+        status_code = 429
+
+    clear_groundedness_cache()
+    llm_429 = _FakeLLM([_StatusError("too many")] * 4)
+    ans_429 = answer_policy_question("How many annual leave days?", ret, llm=llm_429)
+    assert ans_429.is_known is False
+    assert ans_429.answer == RATE_LIMIT_NOTICE
+
+
 def test_offline_mode_uses_stricter_0_51_floor() -> None:
     assert OFFLINE_SIMILARITY_THRESHOLD == 0.51
     mid_chunk = [_chunk("Annual leave is 20 days per year.", score=0.45)]

@@ -125,8 +125,19 @@ def invoke_with_retry(llm: Any, messages: list[Any]) -> Any:
     try:
         return llm.invoke(messages)
     except Exception as exc:
+        status_code = getattr(exc, "status_code", None)
+        if status_code is None:
+            response = getattr(exc, "response", None)
+            status_code = getattr(response, "status_code", None)
+        cls_name = type(exc).__name__.lower()
         err_msg = str(exc).lower()
-        if "rate limit" in err_msg or "429" in err_msg or "quota" in err_msg:
+        if (
+            status_code == 429
+            or "ratelimiterror" in cls_name
+            or "rate limit" in err_msg
+            or "rate_limit_exceeded" in err_msg
+            or "quota" in err_msg
+        ):
             logger.error("LLM Rate limit reached: %s", exc)
             raise RuntimeError(RATE_LIMIT_NOTICE) from exc
         raise
