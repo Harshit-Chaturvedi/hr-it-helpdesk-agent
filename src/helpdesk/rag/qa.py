@@ -6,6 +6,7 @@ import hashlib
 import logging
 import re
 from collections import OrderedDict
+from pathlib import Path
 from typing import Any, Literal
 
 from src.helpdesk.config import settings
@@ -210,6 +211,28 @@ RATE_LIMIT_NOTICE = (
 )
 
 
+def _record_refusal(
+    refusal_log_path: Path | str | None,
+    *,
+    company_id: str | None,
+    question: str,
+    reason: str,
+) -> None:
+    """Append an anonymized refused-question line to the existing audit log."""
+    if refusal_log_path is None:
+        return
+    try:
+        from src.helpdesk.api.governance import AuditLogger
+
+        AuditLogger(refusal_log_path).log_refused_question(
+            company_id=company_id or "unknown",
+            question=question,
+            reason=reason,
+        )
+    except Exception as exc:
+        logger.warning("Failed to record refused question (%s).", type(exc).__name__)
+
+
 def synthesize_policy_answer(
     query: str,
     chunks: list[Any],
@@ -217,6 +240,7 @@ def synthesize_policy_answer(
     llm: Any | None = None,
     caller_company: str | None = None,
     caller_role: str | None = None,
+    refusal_log_path: Path | str | None = None,
 ) -> PolicyAnswer:
     """Synthesize policy answer with defense against indirect prompt injection in chunks."""
     if not chunks:
@@ -248,6 +272,12 @@ def synthesize_policy_answer(
             caller_role=caller_role,
         )
         if status == "rate_limit":
+            _record_refusal(
+                refusal_log_path,
+                company_id=caller_company,
+                question=query,
+                reason="rate_limit",
+            )
             return PolicyAnswer(
                 answer=RATE_LIMIT_NOTICE,
                 citations=[],
@@ -255,6 +285,13 @@ def synthesize_policy_answer(
                 is_known=False,
             )
         if status != "yes":
+            reason = "verifier_no" if status == "no" else "verifier_error"
+            _record_refusal(
+                refusal_log_path,
+                company_id=caller_company,
+                question=query,
+                reason=reason,
+            )
             return PolicyAnswer(
                 answer=POLICY_UNKNOWN_MESSAGE,
                 citations=[],
@@ -360,6 +397,7 @@ def answer_policy_question(
     threshold: float | None = None,
     caller_company: str | None = None,
     caller_role: str | None = None,
+    refusal_log_path: Path | str | None = None,
 ) -> PolicyAnswer:
     """Retrieve relevant policy chunks and answer the question with explicit citations.
 
@@ -377,6 +415,12 @@ def answer_policy_question(
     eligible = [c for c in chunks if c.score >= effective_threshold]
 
     if not eligible:
+        _record_refusal(
+            refusal_log_path,
+            company_id=caller_company,
+            question=query,
+            reason="below_floor",
+        )
         return PolicyAnswer(
             answer=POLICY_UNKNOWN_MESSAGE,
             citations=[],
@@ -399,4 +443,5 @@ def answer_policy_question(
         llm=llm,
         caller_company=caller_company,
         caller_role=caller_role,
+        refusal_log_path=refusal_log_path,
     )

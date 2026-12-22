@@ -330,6 +330,78 @@ def test_synthesis_prompt_forbids_presenting_related_figure_as_exact_answer() ->
     assert "never present a related figure" in synth_sys_prompt
 
 
+def test_refused_question_logging_anonymized_all_reasons(tmp_path) -> None:
+    import json
+
+    log_file = tmp_path / "audit.jsonl"
+    high = _chunk("Leave policy excerpt.", score=0.60)
+    low = _chunk("Unrelated excerpt.", score=0.10)
+
+    # 1. below_floor
+    clear_groundedness_cache()
+    answer_policy_question(
+        "What is the capital of France?",
+        _FakeRetriever([low]),
+        llm=_FakeLLM([]),
+        caller_company="samy_web_technologies",
+        caller_role="employee",
+        refusal_log_path=log_file,
+    )
+
+    # 2. verifier_no
+    clear_groundedness_cache()
+    answer_policy_question(
+        "Do interns get stock options?",
+        _FakeRetriever([high]),
+        llm=_FakeLLM(["no"]),
+        caller_company="samy_web_technologies",
+        caller_role="employee",
+        refusal_log_path=log_file,
+    )
+
+    # 3. verifier_error
+    clear_groundedness_cache()
+    answer_policy_question(
+        "What is the sabbatical rule?",
+        _FakeRetriever([high]),
+        llm=_FakeLLM(["maybe"]),
+        caller_company="samy_web_technologies",
+        caller_role="employee",
+        refusal_log_path=log_file,
+    )
+
+    # 4. rate_limit
+    class _RateError(Exception):
+        status_code = 429
+
+    clear_groundedness_cache()
+    answer_policy_question(
+        "What is the relocation bonus?",
+        _FakeRetriever([high]),
+        llm=_FakeLLM([_RateError("too many")] * 4),
+        caller_company="samy_web_technologies",
+        caller_role="employee",
+        refusal_log_path=log_file,
+    )
+
+    entries = [json.loads(line) for line in log_file.read_text(encoding="utf-8").splitlines()]
+    assert len(entries) == 4
+    assert [e["reason"] for e in entries] == [
+        "below_floor",
+        "verifier_no",
+        "verifier_error",
+        "rate_limit",
+    ]
+    for e in entries:
+        assert e["company_id"] == "samy_web_technologies"
+        assert e["event_type"] == "refused_question"
+        assert "timestamp" in e
+        assert "question" in e
+        assert "employee_id" not in e
+        assert "role" not in e
+        assert "name" not in e
+
+
 @pytest.mark.live
 def test_live_groundedness_rejects_near_miss_unanswerable() -> None:
     """Guard against regressions on high-similarity near-miss unanswerable queries."""

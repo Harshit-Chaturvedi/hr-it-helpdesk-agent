@@ -177,6 +177,7 @@ class HelpdeskAgent:
             llm=self.llm,
             caller_company=session.company_id,
             caller_role=session.role.value,
+            refusal_log_path=settings.audit_log_path,
         )
         return {
             "final_response": answer.answer,

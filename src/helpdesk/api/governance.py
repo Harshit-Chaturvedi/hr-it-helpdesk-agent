@@ -133,6 +133,31 @@ class AuditLogger:
                 fh.write(line + "\n")
         return entry
 
+    def log_refused_question(
+        self,
+        *,
+        company_id: str,
+        question: str,
+        reason: str,
+    ) -> dict[str, str]:
+        """Log a refused/unanswered policy question for HR content-gap review.
+
+        Intentionally omits employee_id, role, and any user identity fields so
+        question text cannot be linked back to an individual employee.
+        """
+        entry = {
+            "timestamp": datetime.now(UTC).isoformat(),
+            "event_type": "refused_question",
+            "company_id": company_id,
+            "question": question,
+            "reason": reason,
+        }
+        if self.log_path is not None:
+            line = json.dumps(entry, separators=(",", ":"))
+            with self._lock, self.log_path.open("a", encoding="utf-8") as fh:
+                fh.write(line + "\n")
+        return entry
+
     def read_company_events(self, company_id: str, limit: int = 100) -> list[dict[str, str]]:
         """Read recent audit events strictly filtered to ``company_id``."""
         if self.log_path is None or not self.log_path.is_file():
