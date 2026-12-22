@@ -428,12 +428,13 @@ def answer_policy_question(
             is_known=False,
         )
 
-    # Cap displayed citations to at most 3 distinct sources from eligible chunks.
+    # Dedupe by (source, section) ordered by retrieval score; show at most 3 citations.
     citations: list[Citation] = []
-    seen_sources: set[str] = set()
-    for c in eligible:
-        if c.source not in seen_sources:
-            seen_sources.add(c.source)
+    seen_pairs: set[tuple[str, str]] = set()
+    for c in sorted(eligible, key=lambda chunk: chunk.score, reverse=True):
+        key = (c.source, c.section)
+        if key not in seen_pairs:
+            seen_pairs.add(key)
             citations.append(Citation(source=c.source, section=c.section))
             if len(citations) >= 3:
                 break

@@ -491,21 +491,52 @@ def test_delete_company_purges_audit_log_atomically(tmp_path, monkeypatch) -> No
     assert all(b"alpha_corp" not in ln for ln in raw_after)
 
 
-def test_retrieval_top_k_is_5_and_citations_capped_at_3_distinct_sources() -> None:
+def test_retrieval_top_k_is_5_and_citations_capped_at_3_by_score() -> None:
     assert settings.retrieval_top_k == 5
     chunks = [
         Chunk(
-            chunk_id=f"c{i}",
-            source=f"policy_{i}.md",
-            section=f"Section {i}",
-            text=f"Policy text {i}.",
-            score=0.70 - i * 0.05,
+            chunk_id="c0",
+            source="policy_low.md",
+            section="Sec A",
+            text="Low score text.",
+            score=0.40,
             company_id="samy_web_technologies",
-        )
-        for i in range(5)
+        ),
+        Chunk(
+            chunk_id="c1",
+            source="leave_policy.md",
+            section="Sec 1",
+            text="Highest score text.",
+            score=0.80,
+            company_id="samy_web_technologies",
+        ),
+        Chunk(
+            chunk_id="c2",
+            source="leave_policy.md",
+            section="Sec 1",
+            text="Duplicate pair lower score.",
+            score=0.75,
+            company_id="samy_web_technologies",
+        ),
+        Chunk(
+            chunk_id="c3",
+            source="leave_policy.md",
+            section="Sec 2",
+            text="Same source different section.",
+            score=0.70,
+            company_id="samy_web_technologies",
+        ),
+        Chunk(
+            chunk_id="c4",
+            source="wfh_policy.md",
+            section="Sec 3",
+            text="Third unique pair.",
+            score=0.60,
+            company_id="samy_web_technologies",
+        ),
     ]
     clear_groundedness_cache()
-    llm = _FakeLLM(["yes", "Answer referencing policy_0.md, policy_1.md, policy_2.md."])
+    llm = _FakeLLM(["yes", "Answer citing leave_policy.md and wfh_policy.md."])
     ans = answer_policy_question(
         "test query",
         _FakeRetriever(chunks),
@@ -515,7 +546,11 @@ def test_retrieval_top_k_is_5_and_citations_capped_at_3_distinct_sources() -> No
     )
     assert ans.is_known is True
     assert len(ans.citations) == 3
-    assert [c.source for c in ans.citations] == ["policy_0.md", "policy_1.md", "policy_2.md"]
+    assert [(c.source, c.section) for c in ans.citations] == [
+        ("leave_policy.md", "Sec 1"),
+        ("leave_policy.md", "Sec 2"),
+        ("wfh_policy.md", "Sec 3"),
+    ]
 
 
 @pytest.mark.live
