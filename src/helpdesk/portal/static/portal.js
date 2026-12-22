@@ -378,7 +378,7 @@
         citations.push(cleaned);
       }
     }
-    return citations.slice(0, 6);
+    return citations.slice(0, 3);
   }
 
   async function fetchDemoToken(employeeId) {
@@ -592,7 +592,7 @@
       row.appendChild(hint);
     }
 
-    if (kind === "bot" && rawText.trim()) {
+    if (kind === "bot" && rawText.trim() && !opts.hideCopy) {
       const meta = el("div", "msg-meta");
       extractCitations(rawText).forEach(function (cite) {
         meta.appendChild(el("span", "citation-chip", "Source: " + cite));
@@ -1378,7 +1378,8 @@
       "Hi " + String(persona.name || "").split(/\s+/)[0] +
         "! I'm **Sam**, your " + state.companyName +
         " HR & IT helpdesk assistant. Ask me about company policies, your leave balance, or IT tickets.",
-      "bot"
+      "bot",
+      { hideCopy: true }
     );
 
     await Promise.all([
@@ -1467,7 +1468,7 @@
           container.textContent = "";
         }
         setMascotMood("greeting");
-        appendChatMessage("Chat cleared. How can I help you next?", "bot");
+        appendChatMessage("Chat cleared. How can I help you next?", "bot", { hideCopy: true });
       });
     }
 

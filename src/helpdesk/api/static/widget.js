@@ -315,7 +315,7 @@
         });
       }
     });
-    return list.slice(0, 4);
+    return list.slice(0, 3);
   }
 
   function appendMessage(text, kind) {
