@@ -13,6 +13,7 @@ A multi-tenant HR and IT Helpdesk AI agent built with **LangGraph**, **FastMCP**
 - **MCP Tool Calling + Server-Side RBAC:** LangGraph LLM tool binding (`get_leave_balance`, `get_employee_profile`, `list_open_tickets`) over FastMCP stdio, where `company_id`, `requester_id`, and `requester_role` are injected from the verified session and hidden from the model's tool schema.
 - **Dashboard & Original Mascot ("Sam"):** Midnight indigo / coral-amber / teal design system with light & dark mode, `prefers-reduced-motion` support, inline SVG mascot (`greeting`, `thinking`, `happy`, `confused`, `error`), role-grouped **Demo login** (disabled when `APP_ENV=production`), quick cards, role-aware panels (HR Team Overview + Policy Upload; IT Admin Ticket Queue), clickable role-based chips with dynamic follow-ups, and a Copy button on every bot reply.
 - **Security Controls:** In-memory JWT only (no `localStorage`/`sessionStorage` tokens), signing secrets kept server-side, DOM-only safe rendering (zero `innerHTML`), strict CSP (`default-src 'self'`, no `'unsafe-inline'`), strict per-company CORS (no `*` wildcard), least-privilege DB roles (`helpdesk_reader`, `helpdesk_deleter`), and privacy-safe audit logs (`logs/audit.jsonl`).
+- **Refused-Question Privacy Note:** Refused policy questions are logged per company without user identity (emails, employee IDs, and 8+ digit phone runs masked; truncated to 300 chars), may still contain names typed by the user, are visible to that company's HR only, and are deleted with the company.
 
 ---
 

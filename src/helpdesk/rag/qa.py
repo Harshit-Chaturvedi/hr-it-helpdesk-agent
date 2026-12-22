@@ -411,7 +411,7 @@ def answer_policy_question(
         effective_threshold = OFFLINE_SIMILARITY_THRESHOLD
     else:
         effective_threshold = settings.similarity_threshold
-    chunks = retriever.search(query, top_k=3)
+    chunks = retriever.search(query, top_k=settings.retrieval_top_k)
     eligible = [c for c in chunks if c.score >= effective_threshold]
 
     if not eligible:
@@ -428,13 +428,15 @@ def answer_policy_question(
             is_known=False,
         )
 
+    # Cap displayed citations to at most 3 distinct sources from eligible chunks.
     citations: list[Citation] = []
-    seen: set[tuple[str, str]] = set()
+    seen_sources: set[str] = set()
     for c in eligible:
-        key = (c.source, c.section)
-        if key not in seen:
-            seen.add(key)
+        if c.source not in seen_sources:
+            seen_sources.add(c.source)
             citations.append(Citation(source=c.source, section=c.section))
+            if len(citations) >= 3:
+                break
 
     return synthesize_policy_answer(
         query,

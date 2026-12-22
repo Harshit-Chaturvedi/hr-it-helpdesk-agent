@@ -412,7 +412,7 @@ def test_refused_question_masks_pii_and_truncates_to_300(tmp_path) -> None:
     entry = logger.log_refused_question(
         company_id="samy_web_technologies",
         question=(
-            "Check E102 email priya.verma@example.com phone 9876543210 "
+            "Check E102, E 118, E-101 email priya.verma@example.com phone 9876543210 "
             "or +91 91234-56789 "
             + ("x" * 400)
         ),
@@ -422,10 +422,12 @@ def test_refused_question_masks_pii_and_truncates_to_300(tmp_path) -> None:
     q_text = stored["question"]
     assert entry["question"] == q_text
     assert len(q_text) == 300
-    assert "[ID]" in q_text
+    assert q_text.count("[ID]") == 3
     assert "[EMAIL]" in q_text
     assert q_text.count("[PHONE]") >= 2
     assert "E102" not in q_text
+    assert "E 118" not in q_text
+    assert "E-101" not in q_text
     assert "priya.verma@example.com" not in q_text
     assert "9876543210" not in q_text
     assert "91234-56789" not in q_text
@@ -487,6 +489,33 @@ def test_delete_company_purges_audit_log_atomically(tmp_path, monkeypatch) -> No
     raw_after = log_file.read_bytes().splitlines(keepends=True)
     assert raw_after == beta_bytes_before
     assert all(b"alpha_corp" not in ln for ln in raw_after)
+
+
+def test_retrieval_top_k_is_5_and_citations_capped_at_3_distinct_sources() -> None:
+    assert settings.retrieval_top_k == 5
+    chunks = [
+        Chunk(
+            chunk_id=f"c{i}",
+            source=f"policy_{i}.md",
+            section=f"Section {i}",
+            text=f"Policy text {i}.",
+            score=0.70 - i * 0.05,
+            company_id="samy_web_technologies",
+        )
+        for i in range(5)
+    ]
+    clear_groundedness_cache()
+    llm = _FakeLLM(["yes", "Answer referencing policy_0.md, policy_1.md, policy_2.md."])
+    ans = answer_policy_question(
+        "test query",
+        _FakeRetriever(chunks),
+        llm=llm,
+        caller_company="samy_web_technologies",
+        caller_role="employee",
+    )
+    assert ans.is_known is True
+    assert len(ans.citations) == 3
+    assert [c.source for c in ans.citations] == ["policy_0.md", "policy_1.md", "policy_2.md"]
 
 
 @pytest.mark.live

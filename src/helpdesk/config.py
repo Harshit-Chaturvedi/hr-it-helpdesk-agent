@@ -85,6 +85,11 @@ class Settings(BaseSettings):
         alias="SIMILARITY_THRESHOLD",
         description="Minimum similarity floor before running groundedness check and answering",
     )
+    retrieval_top_k: int = Field(
+        default=5,
+        alias="RETRIEVAL_TOP_K",
+        description="Number of top policy chunks retrieved per RAG query",
+    )
 
     # Logging
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")

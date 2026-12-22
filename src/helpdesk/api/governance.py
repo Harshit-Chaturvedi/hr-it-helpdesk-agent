@@ -15,7 +15,7 @@ from typing import Any
 
 _REFUSED_Q_MAX_CHARS = 300
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
-_EMP_ID_RE = re.compile(r"\bE\d+\b", re.IGNORECASE)
+_EMP_ID_RE = re.compile(r"\bE[\s-]?\d+\b", re.IGNORECASE)
 _PHONE_DIGITS_RE = re.compile(r"(?<!\w)\+?\d[\d\s\-()]{6,}\d(?!\w)|\d{8,}")
 
 
