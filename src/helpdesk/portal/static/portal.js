@@ -52,99 +52,199 @@
 
   function createSamMascot(mood, sizePx) {
     const size = sizePx || 72;
+    const currentMood = mood || "greeting";
+    const uid = "sam-" + Math.random().toString(36).slice(2, 8);
     const svg = svgEl("svg", {
       viewBox: "0 0 120 120",
       width: size,
       height: size,
       class: "sam-svg",
-      "data-mood": mood || "greeting",
+      "data-mood": currentMood,
       role: "img",
       "aria-label": "Sam, SAMY helpdesk assistant"
     });
 
+    const defs = svgEl("defs");
+    function addLinear(id, c1, c2, x2, y2) {
+      const g = svgEl("linearGradient", { id: id, x1: "0%", y1: "0%", x2: x2 || "0%", y2: y2 || "100%" });
+      g.appendChild(svgEl("stop", { offset: "0%", "stop-color": c1 }));
+      g.appendChild(svgEl("stop", { offset: "100%", "stop-color": c2 }));
+      defs.appendChild(g);
+    }
+    addLinear(uid + "-head", "#4338ca", "#1e1b4b", "0%", "100%");
+    addLinear(uid + "-body", "#3730a3", "#1e1b4b", "0%", "100%");
+    addLinear(uid + "-visor", "#1e293b", "#0b1120", "0%", "100%");
+    addLinear(uid + "-ear", "#2dd4bf", "#0d9488", "100%", "100%");
+    addLinear(uid + "-badge", "#fde047", "#f59e0b", "100%", "100%");
+    const cheekGrad = svgEl("radialGradient", { id: uid + "-cheek", cx: "50%", cy: "50%", r: "50%" });
+    cheekGrad.appendChild(svgEl("stop", { offset: "0%", "stop-color": "#fda4af", "stop-opacity": 0.9 }));
+    cheekGrad.appendChild(svgEl("stop", { offset: "100%", "stop-color": "#fb7185", "stop-opacity": 0 }));
+    defs.appendChild(cheekGrad);
+    svg.appendChild(defs);
+
+    // Soft ground shadow
+    svg.appendChild(svgEl("ellipse", {
+      cx: 60, cy: 116, rx: 28, ry: 3.5, fill: "#0f172a", opacity: 0.16
+    }));
+
+    // Cozy headphone arch
+    svg.appendChild(svgEl("path", {
+      d: "M24 50 C24 20, 96 20, 96 50",
+      fill: "none", stroke: "#14b8a6", "stroke-width": 5.5,
+      "stroke-linecap": "round", opacity: 0.9
+    }));
+
+    // Antenna stem + glowing coral bulb
     svg.appendChild(svgEl("line", {
-      x1: 60, y1: 26, x2: 60, y2: 14,
-      stroke: "#1e1b4b", "stroke-width": 4, "stroke-linecap": "round"
+      x1: 60, y1: 26, x2: 60, y2: 13,
+      stroke: "#312e81", "stroke-width": 4, "stroke-linecap": "round"
     }));
-    const antennaBulb = svgEl("circle", {
-      cx: 60, cy: 11, r: 6.5, class: "sam-antenna-bulb"
-    });
-    svg.appendChild(antennaBulb);
     svg.appendChild(svgEl("circle", {
-      cx: 58, cy: 9, r: 2, fill: "#fff1f2", opacity: 0.85
+      cx: 60, cy: 10.5, r: 8.5, fill: "#fb7185", opacity: 0.22
+    }));
+    svg.appendChild(svgEl("circle", {
+      cx: 60, cy: 10.5, r: 6, class: "sam-antenna-bulb"
+    }));
+    svg.appendChild(svgEl("circle", {
+      cx: 57.8, cy: 8.5, r: 2.1, fill: "#fff1f2", opacity: 0.95
     }));
 
+    // Rounded earcups
     svg.appendChild(svgEl("rect", {
-      x: 14, y: 42, width: 11, height: 26, rx: 5.5, fill: "#14b8a6"
+      x: 11, y: 42, width: 14, height: 28, rx: 7, fill: "url(#" + uid + "-ear)"
     }));
     svg.appendChild(svgEl("rect", {
-      x: 95, y: 42, width: 11, height: 26, rx: 5.5, fill: "#14b8a6"
+      x: 14.5, y: 48, width: 5, height: 16, rx: 2.5, fill: "#99f6e4", opacity: 0.65
+    }));
+    svg.appendChild(svgEl("rect", {
+      x: 95, y: 42, width: 14, height: 28, rx: 7, fill: "url(#" + uid + "-ear)"
+    }));
+    svg.appendChild(svgEl("rect", {
+      x: 100.5, y: 48, width: 5, height: 16, rx: 2.5, fill: "#99f6e4", opacity: 0.65
     }));
 
+    // Round friendly head
     svg.appendChild(svgEl("rect", {
-      x: 22, y: 25, width: 76, height: 58, rx: 22, fill: "#1e1b4b"
+      x: 20, y: 24, width: 80, height: 60, rx: 28, fill: "url(#" + uid + "-head)"
     }));
     svg.appendChild(svgEl("rect", {
-      x: 24, y: 27, width: 72, height: 54, rx: 20,
-      fill: "none", stroke: "#14b8a6", "stroke-width": 2, opacity: 0.45
+      x: 23, y: 27, width: 74, height: 54, rx: 25,
+      fill: "none", stroke: "#818cf8", "stroke-width": 1.5, opacity: 0.35
     }));
 
+    // Curved glass visor + reflection
     svg.appendChild(svgEl("rect", {
-      x: 31, y: 34, width: 58, height: 38, rx: 14, fill: "#0f172a"
+      x: 28, y: 34, width: 64, height: 39, rx: 18, fill: "url(#" + uid + "-visor)"
     }));
     svg.appendChild(svgEl("path", {
-      d: "M38 40 Q60 36 82 40",
-      stroke: "#2dd4bf", "stroke-width": 2, "stroke-linecap": "round",
-      fill: "none", opacity: 0.35
+      d: "M36 42 Q60 35 84 42",
+      stroke: "#5eead4", "stroke-width": 2.5, "stroke-linecap": "round",
+      fill: "none", opacity: 0.28
+    }));
+    svg.appendChild(svgEl("ellipse", {
+      cx: 41, cy: 39.5, rx: 6, ry: 2.2, fill: "#e0f2fe",
+      opacity: 0.22, transform: "rotate(-12 41 39.5)"
     }));
 
+    // Eyebrows
+    const browsGroup = svgEl("g", { class: "sam-brows" });
+    browsGroup.appendChild(svgEl("path", {
+      class: "sam-brow-left",
+      d: "M41 43 Q46 40 51 43",
+      stroke: "#5eead4", "stroke-width": 2, "stroke-linecap": "round",
+      fill: "none", opacity: 0.65
+    }));
+    browsGroup.appendChild(svgEl("path", {
+      class: "sam-brow-right",
+      d: "M69 43 Q74 40 79 43",
+      stroke: "#5eead4", "stroke-width": 2, "stroke-linecap": "round",
+      fill: "none", opacity: 0.65
+    }));
+    svg.appendChild(browsGroup);
+
+    // Default glossy eyes with dual catchlights
     const eyesGroup = svgEl("g", { class: "sam-eyes" });
-    eyesGroup.appendChild(svgEl("circle", { cx: 47, cy: 51, r: 5, fill: "#2dd4bf" }));
-    eyesGroup.appendChild(svgEl("circle", { cx: 48.5, cy: 49.5, r: 1.6, fill: "#ffffff" }));
-    eyesGroup.appendChild(svgEl("circle", { cx: 73, cy: 51, r: 5, fill: "#2dd4bf" }));
-    eyesGroup.appendChild(svgEl("circle", { cx: 74.5, cy: 49.5, r: 1.6, fill: "#ffffff" }));
+    eyesGroup.appendChild(svgEl("circle", { cx: 46, cy: 52.5, r: 6.5, fill: "#2dd4bf" }));
+    eyesGroup.appendChild(svgEl("circle", { cx: 46, cy: 53, r: 4.8, fill: "#0f766e", opacity: 0.35 }));
+    eyesGroup.appendChild(svgEl("circle", { cx: 43.8, cy: 49.8, r: 2.4, fill: "#ffffff" }));
+    eyesGroup.appendChild(svgEl("circle", { cx: 48.5, cy: 55, r: 1.2, fill: "#ccfbf1", opacity: 0.9 }));
+    eyesGroup.appendChild(svgEl("circle", { cx: 74, cy: 52.5, r: 6.5, fill: "#2dd4bf" }));
+    eyesGroup.appendChild(svgEl("circle", { cx: 74, cy: 53, r: 4.8, fill: "#0f766e", opacity: 0.35 }));
+    eyesGroup.appendChild(svgEl("circle", { cx: 71.8, cy: 49.8, r: 2.4, fill: "#ffffff" }));
+    eyesGroup.appendChild(svgEl("circle", { cx: 76.5, cy: 55, r: 1.2, fill: "#ccfbf1", opacity: 0.9 }));
     svg.appendChild(eyesGroup);
 
+    // Happy crescent eyes (shown when data-mood="happy")
+    const happyEyes = svgEl("g", { class: "sam-eyes-happy", opacity: currentMood === "happy" ? 1 : 0 });
+    happyEyes.appendChild(svgEl("path", {
+      d: "M40 53 Q46 46 52 53",
+      stroke: "#5eead4", "stroke-width": 3.4, "stroke-linecap": "round", fill: "none"
+    }));
+    happyEyes.appendChild(svgEl("path", {
+      d: "M68 53 Q74 46 80 53",
+      stroke: "#5eead4", "stroke-width": 3.4, "stroke-linecap": "round", fill: "none"
+    }));
+    svg.appendChild(happyEyes);
+    if (currentMood === "happy") {
+      eyesGroup.setAttribute("opacity", "0");
+    }
+
+    // Rosy blushing cheeks
     svg.appendChild(svgEl("ellipse", {
-      cx: 39, cy: 59, rx: 4, ry: 2.2, fill: "#fb7185", opacity: 0.6
+      cx: 36.5, cy: 60.5, rx: 6.5, ry: 4, fill: "url(#" + uid + "-cheek)"
     }));
     svg.appendChild(svgEl("ellipse", {
-      cx: 81, cy: 59, rx: 4, ry: 2.2, fill: "#fb7185", opacity: 0.6
+      cx: 83.5, cy: 60.5, rx: 6.5, ry: 4, fill: "url(#" + uid + "-cheek)"
     }));
 
-    const mouth = svgEl("path", {
+    // Expressive mouth
+    svg.appendChild(svgEl("path", {
       class: "sam-mouth",
-      d: moodMouthPath(mood || "greeting"),
-      stroke: mood === "error" ? "#fb7185" : mood === "confused" ? "#f59e0b" : "#2dd4bf",
-      "stroke-width": 3,
+      d: moodMouthPath(currentMood),
+      stroke: currentMood === "error" ? "#fb7185" : currentMood === "confused" ? "#f59e0b" : "#5eead4",
+      "stroke-width": 3.2,
       "stroke-linecap": "round",
       fill: "none"
-    });
-    svg.appendChild(mouth);
-
-    svg.appendChild(svgEl("rect", {
-      x: 50, y: 81, width: 20, height: 8, rx: 4, fill: "#312e81"
-    }));
-    svg.appendChild(svgEl("rect", {
-      x: 34, y: 86, width: 52, height: 28, rx: 14, fill: "#1e1b4b"
-    }));
-    svg.appendChild(svgEl("rect", {
-      x: 36, y: 88, width: 48, height: 24, rx: 12,
-      fill: "none", stroke: "#f59e0b", "stroke-width": 1.5, opacity: 0.35
     }));
 
+    // Neck + cozy torso
+    svg.appendChild(svgEl("rect", {
+      x: 51, y: 82, width: 18, height: 7, rx: 3.5, fill: "#312e81"
+    }));
+    svg.appendChild(svgEl("rect", {
+      x: 33, y: 86, width: 54, height: 27, rx: 13.5, fill: "url(#" + uid + "-body)"
+    }));
+    svg.appendChild(svgEl("rect", {
+      x: 36, y: 88.5, width: 48, height: 22, rx: 11,
+      fill: "none", stroke: "#818cf8", "stroke-width": 1.2, opacity: 0.28
+    }));
+
+    // Left resting arm
+    svg.appendChild(svgEl("path", {
+      d: "M35 95 Q25 97 23 103",
+      fill: "none", stroke: "#14b8a6", "stroke-width": 6.5, "stroke-linecap": "round"
+    }));
+    svg.appendChild(svgEl("circle", { cx: 22.5, cy: 103.5, r: 5.5, fill: "#2dd4bf" }));
+
+    // Right cheerful waving arm
     const waveGroup = svgEl("g", { class: "sam-wave-hand" });
-    waveGroup.appendChild(svgEl("circle", { cx: 96, cy: 96, r: 8, fill: "#14b8a6" }));
-    waveGroup.appendChild(svgEl("circle", { cx: 96, cy: 96, r: 3, fill: "#0f172a", opacity: 0.2 }));
+    waveGroup.appendChild(svgEl("path", {
+      d: "M85 95 Q95 92 98 83",
+      fill: "none", stroke: "#14b8a6", "stroke-width": 6.5, "stroke-linecap": "round"
+    }));
+    waveGroup.appendChild(svgEl("circle", { cx: 99, cy: 81, r: 6.2, fill: "#2dd4bf" }));
+    waveGroup.appendChild(svgEl("circle", { cx: 97.5, cy: 79.5, r: 1.8, fill: "#ccfbf1", opacity: 0.7 }));
     svg.appendChild(waveGroup);
 
-    svg.appendChild(svgEl("circle", { cx: 24, cy: 98, r: 7.5, fill: "#14b8a6" }));
-
-    svg.appendChild(svgEl("circle", { cx: 60, cy: 100, r: 9.5, fill: "#f59e0b" }));
+    // Chest emblem badge ("S")
+    svg.appendChild(svgEl("circle", { cx: 60, cy: 99.5, r: 9.5, fill: "url(#" + uid + "-badge)" }));
+    svg.appendChild(svgEl("circle", {
+      cx: 60, cy: 99.5, r: 7.5, fill: "none", stroke: "#fffbeb", "stroke-width": 1, opacity: 0.5
+    }));
     const emblemText = svgEl("text", {
-      x: 60, y: 104.2, "text-anchor": "middle",
+      x: 60, y: 103.7, "text-anchor": "middle",
       "font-family": "system-ui, -apple-system, sans-serif",
-      "font-size": 11.5, "font-weight": 800, fill: "#0f172a"
+      "font-size": 11.5, "font-weight": 800, fill: "#1e1b4b"
     });
     emblemText.textContent = "S";
     svg.appendChild(emblemText);
@@ -154,10 +254,10 @@
 
   function moodMouthPath(mood) {
     if (mood === "happy") {
-      return "M48 59 Q60 69 72 59";
+      return "M48 59 Q60 70 72 59";
     }
     if (mood === "thinking") {
-      return "M53 62 L67 62";
+      return "M55 62.5 Q60 65.5 65 62.5";
     }
     if (mood === "confused") {
       return "M51 63 Q56 59 61 63 T69 61";
@@ -165,7 +265,7 @@
     if (mood === "error") {
       return "M51 65 Q60 58 69 65";
     }
-    return "M51 60 Q60 67 69 60";
+    return "M51 60.5 Q60 69.5 69 60.5";
   }
 
   function setMascotMood(mood) {
@@ -179,7 +279,20 @@
         mouth.setAttribute("d", moodMouthPath(mood));
         mouth.setAttribute(
           "stroke",
-          mood === "error" ? "#fb7185" : mood === "confused" ? "#f59e0b" : "#2dd4bf"
+          mood === "error" ? "#fb7185" : mood === "confused" ? "#f59e0b" : "#5eead4"
+        );
+      }
+      const eyes = svg.querySelector(".sam-eyes");
+      const happyEyes = svg.querySelector(".sam-eyes-happy");
+      if (eyes && happyEyes) {
+        eyes.setAttribute("opacity", mood === "happy" ? "0" : "1");
+        happyEyes.setAttribute("opacity", mood === "happy" ? "1" : "0");
+      }
+      const browR = svg.querySelector(".sam-brow-right");
+      if (browR) {
+        browR.setAttribute(
+          "d",
+          mood === "confused" ? "M69 40 Q74 37 79 42" : "M69 43 Q74 40 79 43"
         );
       }
     });
