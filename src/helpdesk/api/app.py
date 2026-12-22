@@ -32,6 +32,11 @@ from src.helpdesk.mcp_server.db import (
     validate_company_id,
     validate_employee_id,
 )
+from src.helpdesk.portal.branding import (
+    CompanyBranding,
+    get_company_branding,
+    load_company_branding_registry,
+)
 from src.helpdesk.rag.upload import (
     MAX_POLICY_FILE_BYTES,
     PolicyUploadError,
@@ -134,6 +139,7 @@ def create_app(
     rate_limit_per_user: int | None = None,
     rate_limit_per_company: int | None = None,
     rate_limit_window_seconds: int | None = None,
+    branding_registry: dict[str, CompanyBranding] | None = None,
 ) -> FastAPI:
     """Create and configure the multi-company FastAPI application."""
     resolved_secrets = _validate_company_secrets(
@@ -155,6 +161,11 @@ def create_app(
     )
     usage_tracker = UsageTracker()
     audit_logger = AuditLogger(audit_log_path or settings.audit_log_path)
+    resolved_branding = (
+        branding_registry
+        if branding_registry is not None
+        else load_company_branding_registry(settings.company_branding_file)
+    )
 
     app = FastAPI(
         title="HR & IT Helpdesk AI Agent API",
@@ -290,6 +301,14 @@ def create_app(
     @app.get("/health")
     def health() -> dict[str, Any]:
         return {"status": "ok"}
+
+    @app.get("/branding")
+    async def get_branding(
+        session: SessionContext = Depends(get_current_session),
+    ) -> dict[str, Any]:
+        """Return branding ONLY for the caller's verified JWT company_id."""
+        branding = get_company_branding(session.company_id, resolved_branding)
+        return branding.model_dump()
 
     @app.get("/widget.js")
     def widget_script() -> FileResponse:

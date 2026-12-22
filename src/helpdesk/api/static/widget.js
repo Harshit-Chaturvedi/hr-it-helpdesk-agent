@@ -10,9 +10,30 @@
 
   const apiUrl = (scriptEl && scriptEl.getAttribute("data-api-url")) || window.location.origin;
   const tokenUrl = scriptEl && scriptEl.getAttribute("data-token-url");
-  const titleText = (scriptEl && scriptEl.getAttribute("data-title")) || "SAMY Helpdesk · Sam";
-  const accentColor = (scriptEl && scriptEl.getAttribute("data-accent")) || "#1e1b4b";
-  const highlightColor = (scriptEl && scriptEl.getAttribute("data-highlight")) || "#14b8a6";
+  const HEX_RE = /^#[0-9a-fA-F]{6}$/;
+  function safeHex(val, fallback) {
+    const s = String(val || "").trim();
+    return HEX_RE.test(s) ? s.toLowerCase() : fallback;
+  }
+  function safeLogoPath(url) {
+    const s = String(url || "").trim();
+    if (!s || !s.startsWith("/static/") || s.indexOf("..") !== -1 || s.indexOf("\\") !== -1 || s.indexOf("//") !== -1) {
+      return null;
+    }
+    return s;
+  }
+  const NEUTRAL_BRANDING = {
+    assistant_name: "Helpdesk Assistant",
+    accent_color: "#334155",
+    highlight_color: "#0f766e",
+    logo_url: null,
+    logo_initial: "H",
+    greeting: "Hi! I am your Helpdesk Assistant. Ask about company policies, your leave balance, or IT support.",
+    suggested_questions: []
+  };
+  let titleText = (scriptEl && scriptEl.getAttribute("data-title")) || NEUTRAL_BRANDING.assistant_name;
+  let accentColor = safeHex(scriptEl && scriptEl.getAttribute("data-accent"), NEUTRAL_BRANDING.accent_color);
+  let highlightColor = safeHex(scriptEl && scriptEl.getAttribute("data-highlight"), NEUTRAL_BRANDING.highlight_color);
   const autoOpen = (scriptEl && scriptEl.getAttribute("data-open")) === "true";
 
   // Token is held strictly in JS memory (never persisted to browser web storage).
@@ -169,6 +190,10 @@
   header.appendChild(headerBrand);
   header.appendChild(closeBtn);
 
+  const suggestionsEl = document.createElement("div");
+  suggestionsEl.className = "hd-suggestions";
+  suggestionsEl.style.cssText = "display:flex;gap:6px;padding:8px 10px 0;overflow-x:auto;flex-shrink:0;";
+
   const messagesEl = document.createElement("div");
   messagesEl.className = "hd-messages";
   messagesEl.setAttribute("role", "log");
@@ -180,7 +205,8 @@
   input.className = "hd-input";
   input.type = "text";
   input.maxLength = 4000;
-  input.placeholder = "Ask Sam about policies, leave, or IT...";
+  input.placeholder = "Ask a question...";
+  input.setAttribute("aria-label", "Ask a question");
   input.autocomplete = "off";
   const sendBtn = document.createElement("button");
   sendBtn.className = "hd-send";
@@ -190,16 +216,17 @@
   form.appendChild(sendBtn);
 
   panel.appendChild(header);
+  panel.appendChild(suggestionsEl);
   panel.appendChild(messagesEl);
   panel.appendChild(form);
 
   const launcher = document.createElement("button");
   launcher.className = "hd-launcher";
   launcher.type = "button";
-  launcher.setAttribute("aria-label", "Open SAMY Helpdesk chat with Sam");
+  launcher.setAttribute("aria-label", "Open Helpdesk Assistant chat");
   launcher.appendChild(createSamSvg(26, "greeting"));
   const launcherLabel = document.createElement("span");
-  launcherLabel.textContent = "Ask Sam";
+  launcherLabel.textContent = "Helpdesk";
   launcher.appendChild(launcherLabel);
 
   root.appendChild(panel);
@@ -555,6 +582,79 @@
     }
   });
 
+  function applyBranding(raw) {
+    const cfg = raw && typeof raw === "object" ? raw : NEUTRAL_BRANDING;
+    accentColor = safeHex(cfg.accent_color, NEUTRAL_BRANDING.accent_color);
+    highlightColor = safeHex(cfg.highlight_color, NEUTRAL_BRANDING.highlight_color);
+    const name = String(cfg.assistant_name || NEUTRAL_BRANDING.assistant_name).trim();
+    titleText = name;
+    header.style.background = accentColor;
+    launcher.style.background = accentColor;
+    sendBtn.style.background = accentColor;
+    headerTitle.textContent = name;
+    panel.setAttribute("aria-label", name);
+    launcherLabel.textContent = name;
+    launcher.setAttribute("aria-label", "Open " + name + " chat");
+
+    headerAvatar.textContent = "";
+    const logoPath = safeLogoPath(cfg.logo_url);
+    if (logoPath) {
+      const img = document.createElement("img");
+      img.src = apiUrl.replace(/\/$/, "") + logoPath;
+      img.alt = name;
+      img.style.cssText = "width:28px;height:28px;border-radius:999px;object-fit:cover;";
+      headerAvatar.appendChild(img);
+    } else {
+      const init = document.createElement("span");
+      init.textContent = String(cfg.logo_initial || NEUTRAL_BRANDING.logo_initial).slice(0, 2).toUpperCase();
+      init.style.cssText = "font-weight:800;font-size:13px;color:#ffffff;";
+      headerAvatar.appendChild(init);
+    }
+
+    suggestionsEl.textContent = "";
+    const qs = Array.isArray(cfg.suggested_questions) ? cfg.suggested_questions : [];
+    qs.slice(0, 4).forEach(function (qText) {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.textContent = String(qText);
+      chip.style.cssText = "white-space:nowrap;flex-shrink:0;border:1px solid #cbd5e1;background:#ffffff;color:#0f172a;border-radius:999px;padding:4px 10px;font-size:11.5px;cursor:pointer;";
+      chip.addEventListener("click", function () {
+        input.value = String(qText);
+        form.dispatchEvent(new Event("submit", { cancelable: true }));
+      });
+      suggestionsEl.appendChild(chip);
+    });
+
+    if (messagesEl.children.length === 0 && cfg.greeting) {
+      appendMessage(String(cfg.greeting), "bot");
+    }
+  }
+
+  async function fetchAndApplyBranding(myGen) {
+    if (!activeToken) {
+      applyBranding(NEUTRAL_BRANDING);
+      return;
+    }
+    try {
+      const resp = await fetch(apiUrl.replace(/\/$/, "") + "/branding", {
+        method: "GET",
+        headers: { "Authorization": "Bearer " + activeToken }
+      });
+      if (myGen !== sessionGeneration) return;
+      if (!resp.ok) {
+        applyBranding(NEUTRAL_BRANDING);
+        return;
+      }
+      const data = await resp.json();
+      if (myGen !== sessionGeneration) return;
+      applyBranding(data);
+    } catch (_err) {
+      if (myGen === sessionGeneration) {
+        applyBranding(NEUTRAL_BRANDING);
+      }
+    }
+  }
+
   window.HelpdeskWidget = {
     setSession: function (token, label, tokenProvider) {
       sessionGeneration += 1;
@@ -565,6 +665,7 @@
       }
       headerSub.textContent = activePersonaLabel;
       setSamMood("greeting");
+      fetchAndApplyBranding(sessionGeneration);
     },
     clearMessages: function () {
       sessionGeneration += 1;

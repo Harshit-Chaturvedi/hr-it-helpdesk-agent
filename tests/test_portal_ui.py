@@ -149,3 +149,76 @@ def test_company_branding_file_valid_and_invalid(tmp_path: Path) -> None:
     )
     with pytest.raises(ValueError, match="gamma_inc.*logo_url"):
         load_company_branding_registry(bad_logo)
+
+
+def test_branding_endpoint_tenant_isolated_and_ignores_query_param() -> None:
+    from fastapi.testclient import TestClient
+
+    from src.helpdesk.api.app import create_app
+    from src.helpdesk.api.auth import mint_jwt_token
+    from src.helpdesk.config import settings
+
+    alpha_secret = "alpha-branding-secret-key-min-32-bytes-long!"
+    beta_secret = "beta-branding-secret-key-min-32-bytes-long!!"
+
+    class _DummyAgent:
+        def ask(self, *_args, **_kw) -> str:
+            return "ok"
+
+    registry = {
+        "alpha_corp": CompanyBranding(
+            company_id="alpha_corp",
+            company_name="Alpha Corp",
+            assistant_name="Alex",
+            accent_color="#0f172a",
+            highlight_color="#0d9488",
+            logo_url="/static/brands/alpha_corp/logo.svg",
+            logo_initial="A",
+            greeting="Welcome to Alpha Corp.",
+        ),
+        "beta_labs": CompanyBranding(
+            company_id="beta_labs",
+            company_name="Beta Labs",
+            assistant_name="Bea",
+            accent_color="#4c1d95",
+            highlight_color="#f59e0b",
+            logo_url="/static/brands/beta_labs/logo.png",
+            logo_initial="B",
+            greeting="Welcome to Beta Labs.",
+        ),
+    }
+
+    app = create_app(
+        agent=_DummyAgent(),  # type: ignore[arg-type]
+        company_secrets={"alpha_corp": alpha_secret, "beta_labs": beta_secret},
+        company_allowed_origins={
+            "alpha_corp": ["http://localhost:8001"],
+            "beta_labs": ["http://localhost:8001"],
+        },
+        branding_registry=registry,
+    )
+    client = TestClient(app)
+
+    # 1. Invalid token -> 401
+    r_bad = client.get("/branding", headers={"Authorization": "Bearer not-a-jwt"})
+    assert r_bad.status_code == 401
+
+    # 2. Alpha token returns Alpha branding only, ignoring ?company_id=beta_labs
+    alpha_tok = mint_jwt_token(
+        company_id="alpha_corp",
+        employee_id="E102",
+        role="employee",
+        secret=alpha_secret,
+        issuer=settings.jwt_issuer,
+        audience=settings.jwt_audience,
+    )
+    r_alpha = client.get(
+        "/branding?company_id=beta_labs",
+        headers={"Authorization": f"Bearer {alpha_tok}"},
+    )
+    assert r_alpha.status_code == 200
+    body = r_alpha.json()
+    assert body["company_id"] == "alpha_corp"
+    assert body["assistant_name"] == "Alex"
+    assert "Beta" not in str(body)
+    assert "Bea" not in str(body)
