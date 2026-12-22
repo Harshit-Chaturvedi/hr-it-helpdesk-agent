@@ -15,7 +15,7 @@ from pydantic import BaseModel
 
 from src.helpdesk.api.auth import mint_jwt_token
 from src.helpdesk.config import settings
-from src.helpdesk.portal.branding import get_company_branding
+from src.helpdesk.portal.branding import get_company_branding, load_company_branding_registry
 from src.helpdesk.portal.copy import (
     ACCESSIBILITY_LABELS,
     COMPANY_NAME,
@@ -82,9 +82,9 @@ def _origin_from_url(url: str) -> str:
     return url.rstrip("/")
 
 
-def _render_portal_html(api_url: str) -> str:
+def _render_portal_html(api_url: str, branding_registry: dict | None = None) -> str:
     safe_company = escape(COMPANY_NAME)
-    branding = get_company_branding(COMPANY_ID)
+    branding = get_company_branding(COMPANY_ID, branding_registry)
     bootstrap_json = json.dumps(
         {
             "api_url": api_url.rstrip("/"),
@@ -271,7 +271,9 @@ def create_portal_app(
     resolved_audience = jwt_audience or settings.jwt_audience
     api_origin = _origin_from_url(resolved_api_url)
 
+    branding_registry = load_company_branding_registry(settings.company_branding_file)
     app = FastAPI(title=f"{COMPANY_NAME} Helpdesk Demo Portal", version="0.2.0")
+    app.state.branding_registry = branding_registry
 
     @app.middleware("http")
     async def add_security_headers(request: Request, call_next):
@@ -290,7 +292,9 @@ def create_portal_app(
 
     @app.get("/", response_class=HTMLResponse)
     def index() -> HTMLResponse:
-        return HTMLResponse(content=_render_portal_html(resolved_api_url))
+        return HTMLResponse(
+            content=_render_portal_html(resolved_api_url, app.state.branding_registry)
+        )
 
     @app.get("/static/styles.css")
     def portal_styles() -> FileResponse:

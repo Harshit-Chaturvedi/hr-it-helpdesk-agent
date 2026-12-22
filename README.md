@@ -120,6 +120,25 @@ Add one `<script>` tag to your intranet page and configure `COMPANY_ALLOWED_ORIG
 | `DELETE /employees/{id}` | DB-verified `hr` | Delete one employee's records in the caller's company |
 
 Operator-only full company deletion (requires interactive `company_id` confirmation):
+
+### Per-Company Branding (`COMPANY_BRANDING_FILE`)
+
+Set `COMPANY_BRANDING_FILE` to a JSON file keyed by `company_id` (if unset, only the built-in `samy_web_technologies` demo branding is loaded; unknown companies receive a neutral generic branding):
+
+```json
+{
+  "alpha_corp": {
+    "company_name": "Alpha Corp",
+    "assistant_name": "Alex",
+    "accent_color": "#0f172a",
+    "highlight_color": "#0d9488",
+    "logo_url": "/static/brands/alpha_corp/logo.svg",
+    "logo_initial": "A",
+    "greeting": "Hi! Ask Alex about Alpha Corp HR or IT policies.",
+    "suggested_questions": ["What is the leave policy?"]
+  }
+}
+```
 ```bash
 python -m src.helpdesk.ops.delete_company --company <company_id>
 ```

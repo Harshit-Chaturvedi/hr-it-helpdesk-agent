@@ -8,10 +8,12 @@ or an explicit per-company HTTPS host allowlist.
 
 from __future__ import annotations
 
+import json
 import re
+from pathlib import Path
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
 HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
@@ -75,9 +77,15 @@ class CompanyBranding(BaseModel):
     def _check_hex(cls, value: str) -> str:
         return validate_hex_color(value)
 
+    @field_validator("logo_url")
+    @classmethod
+    def _check_logo_field(cls, value: str | None) -> str | None:
+        return validate_logo_url(value)
+
     @model_validator(mode="after")
     def _check_logo(self) -> CompanyBranding:
-        self.logo_url = validate_logo_url(self.logo_url, self.allowed_logo_hosts)
+        if self.allowed_logo_hosts:
+            self.logo_url = validate_logo_url(self.logo_url, self.allowed_logo_hosts)
         if not self.logo_initial.strip():
             source = self.company_name.strip() or self.company_id.strip()
             self.logo_initial = (source[:1] or "H").upper()
@@ -130,6 +138,59 @@ COMPANY_BRANDING: dict[str, CompanyBranding] = {
 }
 
 
-def get_company_branding(company_id: str) -> CompanyBranding:
+def load_company_branding_registry(
+    config_path: Path | str | None = None,
+) -> dict[str, CompanyBranding]:
+    """Load and validate per-company branding configs from an operator JSON file.
+
+    When ``config_path`` is not set, returns only the built-in Samy demo entry.
+    Raises ValueError naming the company_id and failing field if invalid.
+    """
+    if config_path is None or str(config_path).strip() == "":
+        return {SAMY_DEMO_BRANDING.company_id: SAMY_DEMO_BRANDING}
+
+    path = Path(config_path)
+    if not path.is_file():
+        raise ValueError(f"COMPANY_BRANDING_FILE does not exist: {path.name}")
+
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(
+            f"COMPANY_BRANDING_FILE could not be parsed as JSON ({type(exc).__name__})."
+        ) from exc
+
+    if not isinstance(raw, dict):
+        raise ValueError(
+            "COMPANY_BRANDING_FILE must be a JSON object keyed by company_id."
+        )
+
+    registry: dict[str, CompanyBranding] = {}
+    for cid, entry in raw.items():
+        if not isinstance(cid, str) or not cid.strip():
+            raise ValueError("COMPANY_BRANDING_FILE contains an empty or non-string company_id.")
+        if not isinstance(entry, dict):
+            raise ValueError(
+                f"Branding config for company '{cid}' must be a JSON object."
+            )
+        payload = {"company_id": cid, **entry}
+        try:
+            registry[cid] = CompanyBranding.model_validate(payload)
+        except ValidationError as exc:
+            fields = ", ".join(
+                ".".join(str(part) for part in err.get("loc", ())) or "config"
+                for err in exc.errors()
+            )
+            raise ValueError(
+                f"Invalid branding config for company '{cid}' (field(s): {fields})."
+            ) from exc
+    return registry
+
+
+def get_company_branding(
+    company_id: str,
+    registry: dict[str, CompanyBranding] | None = None,
+) -> CompanyBranding:
     """Return operator branding for ``company_id``, or a neutral generic fallback."""
-    return COMPANY_BRANDING.get(company_id) or _neutral_branding_for(company_id)
+    active = registry if registry is not None else COMPANY_BRANDING
+    return active.get(company_id) or _neutral_branding_for(company_id)

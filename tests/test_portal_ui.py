@@ -10,6 +10,7 @@ from src.helpdesk.portal.app import create_portal_app
 from src.helpdesk.portal.branding import (
     CompanyBranding,
     get_company_branding,
+    load_company_branding_registry,
     validate_hex_color,
     validate_logo_url,
 )
@@ -91,3 +92,57 @@ def test_portal_disabled_in_production(monkeypatch) -> None:
     monkeypatch.setattr(settings, "app_env", "production")
     with pytest.raises(RuntimeError, match="production"):
         create_portal_app()
+
+
+def test_company_branding_file_valid_and_invalid(tmp_path: Path) -> None:
+    import json
+
+    valid_file = tmp_path / "branding.json"
+    valid_file.write_text(
+        json.dumps(
+            {
+                "alpha_corp": {
+                    "company_name": "Alpha Corp",
+                    "assistant_name": "Alex",
+                    "accent_color": "#0f172a",
+                    "highlight_color": "#0d9488",
+                    "logo_url": "/static/mascot.svg",
+                    "logo_initial": "A",
+                    "greeting": "Hi from Alpha Corp!",
+                    "suggested_questions": ["What is the leave policy?"],
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    reg = load_company_branding_registry(valid_file)
+    assert reg["alpha_corp"].assistant_name == "Alex"
+    # Unknown company in custom registry gets neutral fallback, not Samy
+    unk = get_company_branding("unknown_co", reg)
+    assert unk.assistant_name == "Helpdesk Assistant"
+    assert "SAMY" not in unk.company_name.upper()
+
+    # Invalid hex fails with company_id and field name
+    bad_hex = tmp_path / "bad_hex.json"
+    bad_hex.write_text(
+        json.dumps({"beta_labs": {"company_name": "Beta", "accent_color": "not-a-hex"}}),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="beta_labs.*accent_color"):
+        load_company_branding_registry(bad_hex)
+
+    # Bad logo path fails with company_id and field name
+    bad_logo = tmp_path / "bad_logo.json"
+    bad_logo.write_text(
+        json.dumps(
+            {
+                "gamma_inc": {
+                    "company_name": "Gamma",
+                    "logo_url": "/static/../secret.png",
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="gamma_inc.*logo_url"):
+        load_company_branding_registry(bad_logo)

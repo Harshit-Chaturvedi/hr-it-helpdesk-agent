@@ -95,6 +95,11 @@ class Settings(BaseSettings):
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
     app_env: str = Field(default="development", alias="APP_ENV")
     audit_log_path: Path = Field(default=Path("logs/audit.jsonl"), alias="AUDIT_LOG_PATH")
+    company_branding_file: Path | None = Field(
+        default=None,
+        alias="COMPANY_BRANDING_FILE",
+        description="Optional path to operator-managed JSON file of per-company branding configs",
+    )
 
     # Rate Limiting
     rate_limit_per_user: int = Field(default=30, alias="RATE_LIMIT_PER_USER")
