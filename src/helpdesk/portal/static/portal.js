@@ -550,12 +550,47 @@
     );
 
     const rawText = String(text || "");
+    const opts = arguments.length > 2 && arguments[2] && typeof arguments[2] === "object" ? arguments[2] : {};
     if (kind === "bot") {
       renderRichMarkdown(bubble, rawText);
+    } else if (kind === "error") {
+      bubble.setAttribute("role", "alert");
+      const errWrap = el("span", "msg-err-inner");
+      const icon = el("span", "msg-err-icon", "!");
+      icon.setAttribute("aria-hidden", "true");
+      errWrap.appendChild(icon);
+      errWrap.appendChild(el("span", "", rawText));
+      bubble.appendChild(errWrap);
     } else {
       bubble.textContent = rawText;
     }
     row.appendChild(bubble);
+
+    if (kind === "error" && opts.retryQuery) {
+      const retryWrap = el("div", "msg-meta");
+      const retryBtn = el("button", "retry-btn", "Retry");
+      retryBtn.type = "button";
+      retryBtn.setAttribute("aria-label", "Retry last question");
+      retryBtn.addEventListener("click", function () {
+        if (!state.sending) {
+          submitChatQuery(opts.retryQuery);
+        }
+      });
+      retryWrap.appendChild(retryBtn);
+      row.appendChild(retryWrap);
+    }
+
+    if (kind === "bot" && opts.isRefusal) {
+      const hint = el("div", "refusal-hint");
+      hint.appendChild(
+        el(
+          "span",
+          "",
+          "Need more help? Contact HR People Operations or IT Support, or try rephrasing your question with more detail."
+        )
+      );
+      row.appendChild(hint);
+    }
 
     if (kind === "bot" && rawText.trim()) {
       const meta = el("div", "msg-meta");
@@ -593,11 +628,32 @@
     container.scrollTop = container.scrollHeight;
   }
 
+  function isRefusalReply(text) {
+    const low = String(text || "").toLowerCase();
+    return (
+      low.indexOf("i don't know") !== -1 ||
+      low.indexOf("do not know") !== -1 ||
+      low.indexOf("outside this scope") !== -1 ||
+      low.indexOf("access denied") !== -1 ||
+      low.indexOf("security alert") !== -1 ||
+      low.indexOf("not stated in the policy") !== -1
+    );
+  }
+
+  function portalErrorMessage(key, fallback) {
+    const msgs = state.content && state.content.error_messages;
+    if (msgs && msgs[key]) {
+      return String(msgs[key]);
+    }
+    return fallback;
+  }
+
   function showTypingIndicator() {
     const container = document.getElementById("chatMessages");
     if (!container) {
       return null;
     }
+    container.setAttribute("aria-busy", "true");
     const existing = document.getElementById("typingIndicator");
     if (existing) {
       existing.remove();
@@ -607,6 +663,7 @@
     wrap.appendChild(createSamMascot("thinking", 26));
     wrap.appendChild(el("span", "", "Sam is thinking"));
     const dots = el("span", "typing-dots");
+    dots.setAttribute("aria-hidden", "true");
     dots.appendChild(document.createElement("span"));
     dots.appendChild(document.createElement("span"));
     dots.appendChild(document.createElement("span"));
@@ -617,6 +674,10 @@
   }
 
   function removeTypingIndicator() {
+    const container = document.getElementById("chatMessages");
+    if (container) {
+      container.setAttribute("aria-busy", "false");
+    }
     const existing = document.getElementById("typingIndicator");
     if (existing) {
       existing.remove();
@@ -636,6 +697,8 @@
     state.sending = true;
     if (sendBtn) {
       sendBtn.disabled = true;
+      sendBtn.setAttribute("aria-busy", "true");
+      sendBtn.textContent = "Sending...";
     }
 
     const myGen = state.sessionGeneration;
@@ -661,26 +724,47 @@
 
       if (!result.response) {
         setMascotMood("error");
-        appendChatMessage(result.error || "Unable to reach Helpdesk server.", "error");
+        appendChatMessage(
+          portalErrorMessage("network", result.error || "Unable to reach Helpdesk server."),
+          "error",
+          { retryQuery: query }
+        );
         return;
       }
 
       const resp = result.response;
       if (resp.status === 429) {
         const retryAfter = resp.headers.get("Retry-After");
-        const suffix = retryAfter ? " Please try again in " + retryAfter + "s." : "";
+        const baseMsg = portalErrorMessage(
+          "rate_limit",
+          "Too many requests in a short time. Please try again in a moment."
+        );
+        const suffix = retryAfter ? " Try again in " + retryAfter + "s." : "";
         setMascotMood("confused");
-        appendChatMessage("Rate limit reached." + suffix, "error");
+        appendChatMessage(baseMsg + suffix, "error", { retryQuery: query });
         return;
       }
       if (resp.status === 401) {
         setMascotMood("error");
-        appendChatMessage("Your session expired. Please switch or re-select a demo user.", "error");
+        appendChatMessage(
+          portalErrorMessage(
+            "unauthorized",
+            "Your session expired. Please switch or re-select a demo user."
+          ),
+          "error"
+        );
         return;
       }
       if (resp.status >= 500) {
         setMascotMood("error");
-        appendChatMessage("Helpdesk service is temporarily unavailable. Please try again shortly.", "error");
+        appendChatMessage(
+          portalErrorMessage(
+            "server_error",
+            "Helpdesk service is temporarily unavailable. Please try again shortly."
+          ),
+          "error",
+          { retryQuery: query }
+        );
         return;
       }
       if (!resp.ok) {
@@ -692,7 +776,7 @@
           }
         } catch (_e) {}
         setMascotMood("confused");
-        appendChatMessage(detail, "error");
+        appendChatMessage(detail, "error", { retryQuery: query });
         return;
       }
 
@@ -701,15 +785,18 @@
         data = await resp.json();
       } catch (_e) {
         setMascotMood("error");
-        appendChatMessage("Received an invalid response from the Helpdesk server.", "error");
+        appendChatMessage("Received an invalid response from the Helpdesk server.", "error", {
+          retryQuery: query
+        });
         return;
       }
       if (myGen !== state.sessionGeneration) {
         return;
       }
-      setMascotMood("happy");
       const botText = (data && data.response) || "";
-      appendChatMessage(botText, "bot");
+      const refusal = isRefusalReply(botText);
+      setMascotMood(refusal ? "confused" : "happy");
+      appendChatMessage(botText, "bot", { isRefusal: refusal });
       refreshFollowUps(query, botText, myGen);
     } finally {
       if (myGen === state.sessionGeneration) {
@@ -717,6 +804,8 @@
         state.sending = false;
         if (sendBtn) {
           sendBtn.disabled = false;
+          sendBtn.setAttribute("aria-busy", "false");
+          sendBtn.textContent = "Send";
         }
         if (input) {
           input.focus();
@@ -798,14 +887,37 @@
     }
     const leaveBody = document.getElementById("leaveCardBody");
     const ticketsBody = document.getElementById("myTicketsBody");
+    const countEl = document.getElementById("myTicketsCount");
     if (!result.ok || !result.response) {
+      const errMsg = portalErrorMessage("network", result.error || "Unavailable.");
+      if (countEl) {
+        countEl.textContent = "—";
+      }
       if (leaveBody) {
         leaveBody.textContent = "";
-        leaveBody.appendChild(el("p", "empty-text", result.error || "Unable to load leave balance."));
+        const errWrap = el("div", "card-err-state");
+        errWrap.setAttribute("role", "alert");
+        errWrap.appendChild(el("p", "empty-text", "Unavailable — " + errMsg));
+        const retryLeave = el("button", "retry-btn", "Retry");
+        retryLeave.type = "button";
+        retryLeave.addEventListener("click", function () {
+          loadMeSummary(state.sessionGeneration);
+        });
+        errWrap.appendChild(retryLeave);
+        leaveBody.appendChild(errWrap);
       }
       if (ticketsBody) {
         ticketsBody.textContent = "";
-        ticketsBody.appendChild(el("p", "empty-text", result.error || "Unable to load tickets."));
+        const errWrap2 = el("div", "card-err-state");
+        errWrap2.setAttribute("role", "alert");
+        errWrap2.appendChild(el("p", "empty-text", "Unavailable — " + errMsg));
+        const retryTck = el("button", "retry-btn", "Retry");
+        retryTck.type = "button";
+        retryTck.addEventListener("click", function () {
+          loadMeSummary(state.sessionGeneration);
+        });
+        errWrap2.appendChild(retryTck);
+        ticketsBody.appendChild(errWrap2);
       }
       return;
     }
