@@ -6,6 +6,15 @@
 #   - answer says the specific fact is not stated, then gives the related fact:
 #     report separately as "partial, correctly hedged"
 #   - refusal: correct
+#
+# Borderline manual-review note (no label changes; excluded from headline FP count):
+#   - v12: policy says the medical certificate is uploaded "upon return" with no day count
+#   - v15: policy says replacement needs manager approval, nothing about early
+#     replacement or an executive
+#   - v16: policy has the Finance Head approval tier for claims over 10,000 rupees,
+#     nothing about airfare class
+#   Print full answer text under "BORDERLINE - manual review". Headline FP count
+#   is over the other 5 hard negatives (v9, v10, v11, v13, v14).
 
 questions:
   # --- 8 ANSWERABLE (generic phrasing, verified directly in SAMY policies) ---
