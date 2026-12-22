@@ -103,6 +103,7 @@ def _render_portal_html(api_url: str) -> str:
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
+  <a class="skip-link" href="#chatInput">Skip to chat</a>
   <div class="demo-ribbon" role="note">
     <span class="demo-pill">Demo login</span>
     <span>
@@ -114,7 +115,7 @@ def _render_portal_html(api_url: str) -> str:
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand">
-        <div id="brandMark" class="brand-mark" aria-hidden="true"></div>
+        <div id="brandMark" class="brand-mark"></div>
         <div class="brand-text">
           <span class="brand-name">{safe_company}</span>
           <span class="brand-sub">HR &amp; IT Helpdesk Portal · Meet Sam</span>
@@ -122,7 +123,7 @@ def _render_portal_html(api_url: str) -> str:
       </div>
 
       <div class="topbar-actions">
-        <div class="user-chip" aria-live="polite">
+        <div class="user-chip" aria-live="polite" aria-atomic="true">
           <span id="topbarAvatar" class="avatar-circle avatar-indigo">PV</span>
           <span id="topbarUserName">Loading...</span>
         </div>

@@ -1224,6 +1224,7 @@
           "persona-card" + (p.employee_id === state.activeEmployeeId ? " active" : "")
         );
         btn.type = "button";
+        btn.setAttribute("aria-pressed", p.employee_id === state.activeEmployeeId ? "true" : "false");
         const avatar = el("span", "avatar-circle " + avatarClassFor(p.employee_id), initialsFor(p.name));
         const info = el("div", "persona-info");
         info.appendChild(el("span", "persona-name", p.name));
@@ -1241,19 +1242,62 @@
     });
   }
 
+  let lastFocusedBeforeModal = null;
+
+  function trapModalFocus(evt) {
+    if (evt.key !== "Tab") {
+      return;
+    }
+    const backdrop = document.getElementById("loginModal");
+    if (!backdrop || backdrop.hidden) {
+      return;
+    }
+    const focusables = Array.prototype.slice.call(
+      backdrop.querySelectorAll(
+        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )
+    );
+    if (!focusables.length) {
+      return;
+    }
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (evt.shiftKey && document.activeElement === first) {
+      evt.preventDefault();
+      last.focus();
+    } else if (!evt.shiftKey && document.activeElement === last) {
+      evt.preventDefault();
+      first.focus();
+    }
+  }
+
   function openLoginModal() {
     const backdrop = document.getElementById("loginModal");
     if (!backdrop) {
       return;
     }
+    lastFocusedBeforeModal = document.activeElement;
     renderPersonaModal();
     backdrop.hidden = false;
+    document.body.classList.add("modal-open");
+    backdrop.addEventListener("keydown", trapModalFocus);
+    const activeCard = backdrop.querySelector(".persona-card.active") ||
+      backdrop.querySelector("button");
+    if (activeCard && typeof activeCard.focus === "function") {
+      activeCard.focus();
+    }
   }
 
   function closeLoginModal() {
     const backdrop = document.getElementById("loginModal");
     if (backdrop) {
+      backdrop.removeEventListener("keydown", trapModalFocus);
       backdrop.hidden = true;
+    }
+    document.body.classList.remove("modal-open");
+    if (lastFocusedBeforeModal && typeof lastFocusedBeforeModal.focus === "function") {
+      lastFocusedBeforeModal.focus();
+      lastFocusedBeforeModal = null;
     }
   }
 

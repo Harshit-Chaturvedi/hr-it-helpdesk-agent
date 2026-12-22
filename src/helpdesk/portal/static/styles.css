@@ -690,6 +690,7 @@ body {
   border: 1px solid var(--border-strong);
   color: var(--text-primary);
   border-radius: var(--radius-pill);
+  min-height: 30px;
   padding: 5px 12px;
   font-size: 12px;
   font-weight: 600;
@@ -750,8 +751,18 @@ body {
 }
 
 [data-theme="dark"] .msg-bubble-user {
-  background: var(--teal-600);
-  color: #f0fdfa;
+  background: #14b8a6;
+  color: #042f2e;
+}
+
+[data-theme="dark"] .chat-input::placeholder {
+  color: #94a3b8;
+  opacity: 1;
+}
+
+.chat-input:focus-visible {
+  outline: 2.5px solid var(--teal-500);
+  outline-offset: 1px;
 }
 
 .msg-bubble-bot {
@@ -915,7 +926,9 @@ body {
   border: 1px solid var(--border-subtle);
   color: var(--text-muted);
   border-radius: var(--radius-pill);
-  padding: 2px 9px;
+  min-height: 28px;
+  min-width: 52px;
+  padding: 4px 10px;
   font-size: 11px;
   font-weight: 600;
   cursor: pointer;
@@ -1357,6 +1370,26 @@ body {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 8px;
+  z-index: 200;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--indigo-900);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.skip-link:focus {
+  left: 12px;
+  outline: 2.5px solid var(--teal-500);
+  outline-offset: 2px;
 }
 
 html {
